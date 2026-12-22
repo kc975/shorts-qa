@@ -71,6 +71,14 @@ class RotationTests(CheckerCase):
                 self.assert_checks(tagged, "PASS")
                 self.assert_upright()
 
+    def test_bars_are_measured_after_turning(self):
+        # Bars at the sides of the stored picture are at the top and bottom for the viewer.
+        stored = self.make("side_bars.mp4", "1920x1080", video=f"{CUTS},scale=608:1080,pad=1920:1080:-1:-1:black,setsar=1")
+        tagged = self.tmp / "side_bars.mkv"
+        ffmpeg("-i", stored, "-c", "copy", "-metadata:s:v", "rotate=90", tagged)
+        data = self.assert_checks(tagged, "FAIL", black_bars="FAIL")
+        self.assertEqual(data["black_bars"]["side"], "top and bottom")
+
     def test_vertical_file_shown_sideways_fails(self):
         turned = self.tmp / "lying.mp4"
         ffmpeg("-display_rotation", "90", "-i", self.good, "-c", "copy", turned)
@@ -170,11 +178,31 @@ class BadFileTests(CheckerCase):
         ffmpeg("-i", self.good, "-af", "atrim=start=99", "-c:v", "copy", empty)
         self.assert_checks(empty, "FAIL", audio_track="FAIL", loudness="SKIP", dead_air="SKIP")
 
-    def test_download_that_stopped_halfway_fails(self):
-        whole, half = self.tmp / "whole.mp4", self.tmp / "half.mp4"
-        ffmpeg("-i", self.good, "-c", "copy", "-movflags", "+faststart", whole)
-        half.write_bytes(whole.read_bytes()[:whole.stat().st_size // 2])
-        self.assert_output(self.check(half), 1, "[FAIL] Key frames: could not save", "The file may be cut off")
+    def test_downloads_that_stopped_early_fail(self):
+        for kind, flags in (("mp4", ("-movflags", "+faststart")), ("mkv", ())):
+            whole = self.tmp / f"whole.{kind}"
+            ffmpeg("-i", self.good, "-c", "copy", *flags, whole)
+            for share in (0.5, 0.9):
+                with self.subTest(kind=kind, share=share):
+                    part = self.tmp / f"part{share}.{kind}"
+                    part.write_bytes(whole.read_bytes()[:int(whole.stat().st_size * share)])
+                    self.assert_output(self.check(part), 1, "[FAIL] Duration: 8.", "its picture stops at",
+                                       "The file looks cut off")
+
+    def test_still_ending_in_a_healthy_file_is_not_called_cut_off(self):
+        # Screen recordings can hold one last picture for a while instead of repeating it.
+        held = self.tmp / "held.mkv"
+        ffmpeg("-i", self.good, "-vf", "select='lt(t,6)'", "-fps_mode", "vfr", "-c:v", "mpeg4", "-q:v", "3", held)
+        report = json.loads(self.check(held, "--json").stdout)
+        self.assertEqual(next(c["status"] for c in report["checks"] if c["id"] == "duration"), "PASS")
+
+    @unittest.skipIf(not hasattr(os, "geteuid") or os.geteuid() == 0, "an administrator can open every folder")
+    def test_folder_that_cannot_be_opened(self):
+        locked = self.tmp / "locked"
+        locked.mkdir()
+        locked.chmod(0)
+        self.addCleanup(locked.chmod, 0o700)
+        self.assert_output(self.check("--batch", locked), 2, "the folder 'locked' cannot be opened")
 
     def test_bad_files_do_not_stop_a_folder_check(self):
         folder = self.tmp / "mixed"

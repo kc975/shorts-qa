@@ -43,6 +43,7 @@ SPECKS = 0.02           # a line can have this share of brighter dots and still 
 HELD_SHARE = 0.3        # how often a bar's edge must be seen in the same place
 EDGE_DEPTHS = (2, 8)    # how many lines inside the edge to look for picture
 EDGE_FILL = 0.8         # how much of those lines must show picture
+MISSING_END = 0.5       # damaged, and the picture stops this many seconds early = cut off
 BAR_FAIL_SHARE = 0.5    # bars in over half the frames = FAIL
 BAR_WARN_SHARE = 0.1    # bars in over a tenth of the frames = WARN
 CUT_SCORE = 0.2         # how different two frames must be to count as a cut (0 to 1)
@@ -212,7 +213,7 @@ def make_sheet(ffmpeg, frames, sheet, zones):
 
 
 def scan_picture(ffmpeg, video, stream, seconds, max_static):
-    """Watch the whole picture once. Return cut times and frozen stretches."""
+    """Watch the whole picture once. Return cut times, frozen stretches, and where a cut-off file stops."""
     filters = ("setpts=PTS-STARTPTS,scale=270:480,format=yuv420p,"
                f"freezedetect=n={FREEZE_NOISE}:d={max_static},"
                "select='gte(scene,0)',metadata=print:file=-")
@@ -234,7 +235,9 @@ def scan_picture(ffmpeg, video, stream, seconds, max_static):
             frozen[-1][1] = float(value)
     if result.returncode != 0 or at is None:
         raise CannotCheck("ffmpeg could not scan the picture. The file may be damaged.")
-    return cuts, gaps(frozen, seconds)
+    # A held last frame can also end early, so only call it cut off if ffmpeg reported damage too.
+    stops = round(at, 2) if result.stderr.strip() and seconds - at > MISSING_END else None
+    return cuts, gaps(frozen, seconds), stops
 
 
 def scan_sound(ffmpeg, video, stream, seconds, max_silence):
@@ -374,6 +377,8 @@ def resolution_result(width, height, right_shape):
         return "PASS", f"{width}x{height} (need {WIDTH}x{HEIGHT})", data
     if not right_shape or width < MIN_WIDTH:
         return "FAIL", f"{width}x{height} (need {WIDTH}x{HEIGHT})", data
+    if abs(width / height / (WIDTH / HEIGHT) - 1) > ASPECT_TOLERANCE:
+        return "WARN", f"stored as {width}x{height} and stretched to 9:16 (need {WIDTH}x{HEIGHT})", data
     note = "lower" if width * height < WIDTH * HEIGHT else "higher"
     effect = "so it may look soft" if note == "lower" else "which is more than apps usually show"
     return "WARN", f"{width}x{height} is 9:16 but {note} than {WIDTH}x{HEIGHT}, {effect}", data
@@ -422,6 +427,8 @@ def fix_for(check_id, status, data):
         return "Look at the safe-zone sheet. If the black is on purpose, leave it. If not, zoom in to fill the screen."
     if check_id == "black_bars" and "certain" not in data:
         return "Export again. The picture is completely black."
+    if check_id == "duration" and data["picture_stops"] is not None:
+        return "The file looks cut off. Play it to the end, then export or download it again."
     if check_id == "resolution" and status == "WARN":
         return f"Set your editor's export size to {WIDTH}x{HEIGHT} if you can."
     if check_id == "loudness" and status == "FAIL":
@@ -474,7 +481,7 @@ def check(video, folder, args):
 
     # A video over the limit already fails, so never scan further than the limit.
     scan_seconds = min(video_seconds, args.max_duration)
-    cuts, frozen = scan_picture(ffmpeg, video, stream, scan_seconds, args.max_static)
+    cuts, frozen, stops = scan_picture(ffmpeg, video, stream, scan_seconds, args.max_static)
     samples = None if args.bar_check == "off" else sample_frames(ffmpeg, video, stream, scan_seconds)
     audio = next((s for s in info["streams"] if s.get("codec_type") == "audio"), None)
     sound = scan_sound(ffmpeg, video, audio, scan_seconds, args.max_silence) if audio else None
@@ -490,9 +497,10 @@ def check(video, folder, args):
         ("resolution", "Resolution", *resolution_result(width, height, right_shape)),
         ("aspect_ratio", "Aspect ratio", verdict(right_shape),
          f"{aspect:.4f} (need {WIDTH / HEIGHT:.4f}, which is 9:16)", {"ratio": round(aspect, 4)}),
-        ("duration", "Duration", verdict(args.min_duration <= seconds <= args.max_duration),
-         f"{seconds:.2f}s (allowed {args.min_duration:g}s to {args.max_duration:g}s)",
-         {"seconds": round(seconds, 2), "scanned_seconds": round(scan_seconds, 2)}),
+        ("duration", "Duration", verdict(args.min_duration <= seconds <= args.max_duration and stops is None),
+         f"{seconds:.2f}s (allowed {args.min_duration:g}s to {args.max_duration:g}s)"
+         + (f", but the file is damaged and its picture stops at {stops:.2f}s" if stops is not None else ""),
+         {"seconds": round(seconds, 2), "scanned_seconds": round(scan_seconds, 2), "picture_stops": stops}),
         ("black_bars", "Black bars", *bars_result(samples, args.bar_check, args.min_bar / 100)),
         *sound_results(sound, args),
         ("cut_pacing", "Cut pacing", *pacing_result(cuts, scan_seconds, args.max_static)),
@@ -630,7 +638,10 @@ def run_batch(args):
     find_tools()
     if not os.path.isdir(args.batch):
         raise CannotCheck(f"no folder found named '{Path(args.batch).name}'.")
-    videos = compare.find_videos(args.batch)
+    try:
+        videos = compare.find_videos(args.batch)
+    except OSError as error:
+        raise CannotCheck(f"the folder '{Path(args.batch).name}' cannot be opened ({error.strerror}).")
     if not videos:
         raise CannotCheck(f"no videos found directly inside '{Path(args.batch).resolve().name}'.")
     page = html_target(args, *videos)

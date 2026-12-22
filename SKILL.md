@@ -57,7 +57,7 @@ A `--diff` run counts as a re-check for the retry limit below.
 |---|---|---|
 | Resolution | Not 9:16, or less than 720 pixels wide | 9:16 at another size, such as 720x1280 |
 | Aspect ratio | Not 9:16 | |
-| Duration | Outside 3 to 180 seconds | |
+| Duration | Outside 3 to 180 seconds, or the file is cut off | |
 | Black bars | Clear bars in more than half the frames, or an all-black picture | Clear bars in more than a tenth of the frames, or dark edges that might be a dark scene or black background |
 | Audio track | None | |
 | Loudness | Average below -45 dB (effectively mute) | Peaks reach 0 dB and may distort |

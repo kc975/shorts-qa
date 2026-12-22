@@ -85,7 +85,7 @@ It lists what was fixed, what is still there and what got worse, along with chan
 - Python 3.9 or newer
 - [ffmpeg](https://ffmpeg.org/download.html), a free video tool (it includes `ffprobe`)
 
-The automatic tests pass on macOS and Linux. It has not been tried on Windows.
+GitHub runs the automatic tests on Linux, and they are also run by hand on macOS. It has not been tried on Windows.
 
 ## Install
 

@@ -47,6 +47,11 @@ class ShapeTests(CheckerCase):
         self.assert_checks(large, "WARN", resolution="WARN")
         self.assertIn("higher than 1080x1920", self.check(large).stdout)
 
+    def test_video_stretched_to_the_right_shape_warns(self):
+        video = self.make("squeezed.mp4", "1440x1920", video=f"{CUTS},setsar=3/4")
+        self.assert_checks(video, "WARN", resolution="WARN")
+        self.assertIn("stored as 1440x1920 and stretched to 9:16", self.check(video).stdout)
+
     def test_tiny_vertical_video_fails_only_resolution(self):
         self.assert_checks(self.make("tiny.mp4", "540x960"), "FAIL", resolution="FAIL")
 

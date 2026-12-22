@@ -73,4 +73,4 @@ One line each: what was chosen, and why.
 - **Larger sizes such as 2160x3840 also get a WARN:** apps usually show less, but nothing is broken.
 - **ffmpeg turns rotated clips upright, except for the older text-only `rotate` tag:** ffmpeg ignores that one, so the checker turns the picture itself. Some players ignore the tag too.
 - **A sound track with nothing in it counts as no sound track:** viewers hear the same thing.
-- **A video that is cut off halfway is a FAIL, not an ERROR:** the first part was still measured.
+- **A cut-off video is a FAIL, not an ERROR:** the first part was still measured. It needs two signs: ffmpeg reports damage, and the picture stops over half a second early.
