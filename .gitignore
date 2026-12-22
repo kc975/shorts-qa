@@ -1,0 +1,25 @@
+# Secrets and personal settings
+.env
+.env.*
+CLAUDE.local.md
+
+# Video files
+*.mp4
+*.mov
+*.mkv
+*.webm
+*.avi
+*.m4v
+
+# Generated frames and temporary output
+shorts-qa-frames/
+shorts-qa-*.jpg
+tests/tmp/
+tmp/
+*.tmp
+*.log
+__pycache__/
+*.pyc
+
+# macOS
+.DS_Store
