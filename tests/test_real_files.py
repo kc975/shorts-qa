@@ -273,7 +273,7 @@ class BadFileTests(CheckerCase):
         ffmpeg("-i", self.good, "-an", "-c", "copy", "-output_ts_offset", "4", "-movflags", "+faststart", late)
         self.assertAlmostEqual(check_short.picture_length("ffprobe", late, {"index": 0}), 8, delta=0.2)
         cut.write_bytes(late.read_bytes()[:int(late.stat().st_size * 0.7)])
-        self.assert_output(self.check(cut, "--allow-silent"), 1, "RESULT: FAIL")
+        self.assert_output(self.check(cut, "--allow-silent"), 1, "shorts-qa-5-end.jpg", "RESULT: FAIL")
 
     def test_normal_and_half_scanned_videos_are_never_called_held(self):
         # When the scan stops at a limit, the last picture it saw is not the last one in the file.
