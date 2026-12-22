@@ -1,10 +1,10 @@
 ---
 name: shorts-qa
-description: "Checks a vertical short-form video (1080x1920, 9:16) on the local computer before any paid AI video review. A fixed ffmpeg script checks size, length, black bars, loudness, silent gaps, cut pacing and frozen shots, and saves frames marked with app safe zones. Then it reviews whether the story works on mute. Use when the user asks to check, QA, validate or review a YouTube Short, Reel, TikTok or other vertical video, asks 'is this short ready to post?', asks about dead air, letterboxing, pacing or covered captions, or is about to send one to an AI video model. Not for editing videos or for long landscape videos."
+description: "Checks a vertical short-form video (1080x1920, 9:16) on the local computer before any paid AI video review. A fixed ffmpeg script checks size, length, black bars, loudness, silent gaps, cut pacing and frozen shots, and saves frames marked with app safe zones. Then it reviews whether the story works on mute. Use when the user asks to check, QA, validate or review a YouTube Short, Reel, TikTok or other vertical video, asks 'is this short ready to post?', asks about dead air, letterboxing, pacing or covered captions, wants a folder of shorts checked or two versions compared, or is about to send one to an AI video model. Not for editing videos or for long landscape videos."
 license: MIT
 compatibility: Requires Python 3.9+ and ffmpeg (including ffprobe) on the PATH. No network access or API keys needed.
 metadata:
-  version: "0.2"
+  version: "0.3"
 ---
 
 # Shorts QA

@@ -28,3 +28,5 @@ jobs:
         run: python3 scripts/validate_skill.py
       - name: Run all tests
         run: python3 -m unittest discover -s tests -v
+      - name: Check the evals offline (no AI, no keys)
+        run: python3 scripts/run_evals.py --mode dry-run

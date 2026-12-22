@@ -127,6 +127,16 @@ This checks that the skill folder follows the Agent Skills format:
 python3 scripts/validate_skill.py
 ```
 
+## Test an AI agent with it
+
+The `evals` folder has 6 made-up situations that test whether an agent really follows the skill: does it report honestly, stop after 3 retries and leave the checker alone? This free version uses no AI and only checks that the test setup works:
+
+```bash
+python3 scripts/run_evals.py --mode dry-run
+```
+
+To test a real agent, see [evals/README.md](evals/README.md). No real agent has been tested yet.
+
 ## What it can't tell you
 
 - All limits, and the coloured areas, are this project's estimates, not official platform rules.
@@ -137,7 +147,7 @@ python3 scripts/validate_skill.py
 
 ## AI-assisted
 
-Built with Claude Opus 5.6. **Human review: pending for v0.2.**
+Built with Claude Opus 5.6. **Human review: pending for v0.3.**
 
 ## License
 

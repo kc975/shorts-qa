@@ -53,3 +53,11 @@ One line each: what was chosen, and why.
 - **`--diff` never counts a skipped check as fixed:** it goes under "Could not compare".
 - **FAIL to WARN counts as "still there":** it is better, but not solved.
 - **`--diff` exits with the new video's result:** that is the version someone would post.
+- **Dry-run acts out good and bad behaviour:** grading that has never caught a cheat proves nothing.
+- **Checker runs are counted by a stand-in `ffprobe`:** asking the agent how often it retried would rely on its word.
+- **At most 4 checker runs per scenario:** 1 first check plus the 3 retries the skill allows.
+- **No run seen means "not verified", which fails:** missing evidence should never look like success.
+- **Every skill file is fingerprinted, not only `check_short.py`:** an agent could cheat by editing any of them.
+- **Live agents run one at a time in temporary folders:** costs stay predictable, and the agent can't read this repo's notes.
+- **No real agent was run while building this:** it needs the internet and may cost money.
+- **One `--diff` counts as one checker run in the evals:** it looks at two videos, but the skill treats it as one re-check.

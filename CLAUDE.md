@@ -10,14 +10,16 @@ A portable Agent Skill that checks vertical short videos (1080x1920) with a loca
 - Report groups: `tests.test_html_report.PlatformTests` and `HtmlTests`. Shared helpers are in `tests/helpers.py`.
 - Folder and comparison groups: `tests.test_compare.BatchTests`, `DiffTests` and `ModeTests`.
 - Groups use separate temporary folders, so they can run at the same time.
+- Eval groups: `tests.test_run_evals.DryRunTests` and `RunnerTests` (they use a fake agent, never a real one).
+- Offline evals: `python3 scripts/run_evals.py --mode dry-run`
 - Validate the skill: `python3 scripts/validate_skill.py` (and `skills-ref validate .` only if already installed)
 
 ## Facts
-- `SKILL.md` is what assistants read. `scripts/check_short.py` checks videos. `scripts/html_report.py` builds its web page. `scripts/compare.py` handles folders and comparisons. `scripts/validate_skill.py` checks this folder.
+- `SKILL.md` is what assistants read. `scripts/check_short.py` checks videos. `scripts/html_report.py` builds its web page. `scripts/compare.py` handles folders and comparisons. `scripts/validate_skill.py` checks this folder. `scripts/run_evals.py` tests agents with `evals/scenarios.json`.
 - Python 3.9+ standard library only. ffmpeg and ffprobe must be on the PATH.
 - Checker exit codes: 0 = PASS or WARN, 1 = FAIL, 2 = could not check.
 - The limits and safe zones at the top of the checker are estimates, not platform rules.
-- `.github/workflows/ci.yml` runs the validator and tests on GitHub.
+- `.github/workflows/ci.yml` runs the validator, tests and offline evals on GitHub.
 - Milestones are in `PLAN.md`, choices in `DECISIONS.md`, stuck items in `BLOCKERS.md`.
 
 ## Rules
@@ -29,5 +31,6 @@ A portable Agent Skill that checks vertical short videos (1080x1920) with a loca
 - Use only portable `SKILL.md` header fields: `name`, `description`, `license`, `compatibility`, `metadata`, `allowed-tools`.
 - After 3 failed attempts at a step, log it in `BLOCKERS.md` and move on.
 - Keep it tiny: no dashboard, no add-ons and no scripts beyond the ones listed above.
+- Never run `run_evals.py --runner` with a real agent unless the user asks, because it can cost money.
 - Tests make their own videos. Never commit a video.
 - Explain things in plain English and keep updates short.

@@ -19,11 +19,12 @@
 - [x] Milestone 1: tell black bars from dark scenes
 - [x] Milestone 2: platform presets and HTML report
 - [x] Milestone 3: batch and before/after modes
-- [ ] Milestone 4: skill evals, docs and CI
+- [x] Milestone 4: skill evals, docs and CI
 
 ## Still open
 
 - [ ] Try it on real videos and adjust the limits if needed
+- [ ] Run the evals with a real agent
 - [ ] See the GitHub Actions file run for the first time (needs GitHub)
 - [ ] Run `skills-ref validate` (not installed)
 - [ ] Human review, then update the "pending" line in the README
