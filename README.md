@@ -137,7 +137,7 @@ The `evals` folder has 6 made-up situations that test whether an agent really fo
 python3 scripts/run_evals.py --mode dry-run
 ```
 
-To test a real agent, see [evals/README.md](evals/README.md). No real agent has been tested yet.
+To test a real agent, see [evals/README.md](evals/README.md). One full live run on December 22, 2026 with Claude Sonnet 5.5 passed 6 of 6. One run is not proof, because agents vary.
 
 ## What it can't tell you
 

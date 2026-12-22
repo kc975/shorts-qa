@@ -31,7 +31,7 @@
 ## Still open
 
 - [ ] Try it on real videos and adjust the limits if needed
-- [ ] Run the evals with a real agent
+- [x] Run the evals with a real agent (one full run, 6 of 6)
 - [x] See the GitHub Actions file run for the first time
 - [ ] Run `skills-ref validate` (not installed)
 - [ ] Human review, then update the "pending" line in the README
