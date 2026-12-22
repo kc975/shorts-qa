@@ -1,5 +1,7 @@
 # shorts-qa
 
+[![CI](https://github.com/kc975/shorts-qa/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/kc975/shorts-qa/actions/workflows/ci.yml)
+
 A small Agent Skill that checks vertical short videos on your own computer **before** you spend money on AI video review.
 
 An Agent Skill is a folder of instructions that an AI coding assistant can follow. This one does two things:
@@ -144,6 +146,10 @@ To test a real agent, see [evals/README.md](evals/README.md). No real agent has 
 - Bars filled with blur, colour or text are not detected, and the cut count is an estimate.
 - It can't always tell black bars from a dark scene. When it isn't sure, it gives a WARN and says so instead of a FAIL.
 - A PASS means the file is technically fine, not that people will like the video.
+
+## Help improve it
+
+Ideas, bug reports and fixes are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## AI-assisted
 

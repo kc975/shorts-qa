@@ -27,7 +27,7 @@ A portable Agent Skill that checks vertical short videos (1080x1920) with a loca
 - Text rules aren't hard guardrails: when something must be strictly blocked (like git push or edits outside this folder), rely on Claude Code permissions or a PreToolUse hook exiting with code 2.
 - Never change the checker or its limits just to make a video pass.
 - Stay local: no push, remote repo, global installs, network calls or edits outside this folder unless the user asks.
-- No personal names, usernames, home-folder paths, keys or private video details in any file or commit.
+- No personal names, usernames, home-folder paths, keys or private video details in any file or commit. The only exceptions are the GitHub address in the README badge and the GitHub no-reply commit author.
 - Use only portable `SKILL.md` header fields: `name`, `description`, `license`, `compatibility`, `metadata`, `allowed-tools`.
 - After 3 failed attempts at a step, log it in `BLOCKERS.md` and move on.
 - Keep it tiny: no dashboard, no add-ons and no scripts beyond the ones listed above.

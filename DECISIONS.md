@@ -61,3 +61,8 @@ One line each: what was chosen, and why.
 - **Live agents run one at a time in temporary folders:** costs stay predictable, and the agent can't read this repo's notes.
 - **No real agent was run while building this:** it needs the internet and may cost money.
 - **One `--diff` counts as one checker run in the evals:** it looks at two videos, but the skill treats it as one re-check.
+
+## Open-source polish
+
+- **The CI badge uses the full GitHub address:** GitHub needs the account name to find the right badge.
+- **Simple Markdown templates, not web forms:** they are easier to read and change.
