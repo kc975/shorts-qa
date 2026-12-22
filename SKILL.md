@@ -55,7 +55,8 @@ A `--diff` run counts as a re-check for the retry limit below.
 
 | Check | FAIL | WARN |
 |---|---|---|
-| Resolution, aspect ratio | Not 1080x1920, or not 9:16 | |
+| Resolution | Not 9:16, or less than 720 pixels wide | 9:16 at another size, such as 720x1280 |
+| Aspect ratio | Not 9:16 | |
 | Duration | Outside 3 to 180 seconds | |
 | Black bars | Clear bars in more than half the frames, or an all-black picture | Clear bars in more than a tenth of the frames, or dark edges that might be a dark scene or black background |
 | Audio track | None | |
@@ -66,6 +67,8 @@ A `--diff` run counts as a re-check for the retry limit below.
 | Key frames | A picture could not be saved | |
 
 These limits are this project's starting points, not official platform rules. The target pace is 1.5 to 3 seconds per shot; a pace outside that but under 4 seconds still passes.
+
+Size and shape are judged as a viewer sees them, so sideways phone clips are turned upright first. Trust the reported size over the stored one.
 
 ## Reading the safe-zone sheet
 
