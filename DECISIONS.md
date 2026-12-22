@@ -46,3 +46,10 @@ One line each: what was chosen, and why.
 - **The web page has no JavaScript:** a checkbox and hover labels are enough, and the page blocks all outside loading.
 - **Page building lives in `scripts/html_report.py`:** it keeps the checker readable.
 - **Each FAIL or WARN carries one `fix` line in the data:** the terminal, JSON and web page can never disagree.
+- **`--batch` reads one folder level only:** it avoids scanning a whole drive by accident.
+- **Batch lists the most work first:** FAIL, then files that could not be read, then WARN, then PASS; ties go by name.
+- **One broken file does not stop a batch:** it gets its own ERROR row.
+- **Batch exits 1 if any video fails, or 2 if none fail but some could not be read.**
+- **`--diff` never counts a skipped check as fixed:** it goes under "Could not compare".
+- **FAIL to WARN counts as "still there":** it is better, but not solved.
+- **`--diff` exits with the new video's result:** that is the version someone would post.

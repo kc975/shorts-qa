@@ -34,6 +34,13 @@ Run the free local check first. Only spend AI video-review tokens on a video tha
 5. Report the checker results first, then your checklist notes. Keep them separate: the checker measures, the checklist is judgment.
 6. Offer a paid AI video review only after steps 1-5, and only run it if the user says yes.
 
+## More than one video
+
+- **A folder:** `python3 scripts/check_short.py --batch "FOLDER" --json`. Videos come back with the most work first. Treat each one by its own `result`; an `ERROR` row means that file was not checked.
+- **Before and after a fix:** `python3 scripts/check_short.py --diff "OLD" "NEW" --json`. Report `fixed`, `remains`, `regressions` and `not_comparable`. The overall `result` is about the new video only. Never describe `not_comparable` as fixed.
+
+A `--diff` run counts as a re-check for the retry limit below.
+
 ## Rules
 
 - **Never edit the checker script to make a video pass.** If you think it has a bug, show the evidence and let the user decide.
@@ -83,7 +90,7 @@ Pass `--platform shorts`, `reels` or `tiktok` to match where the video will be p
 |---|---|---|
 | `--json` | off | Print the report as JSON. |
 | `--platform NAME` | `shorts` | Which app's estimated safe zones to draw: `shorts`, `reels` or `tiktok`. |
-| `--html` | off | Also save `shorts-qa-report.html`, a one-file web page for a person to open. |
+| `--html` | off | Also save `shorts-qa-report.html`, a one-file web page for a person to open. Not available with `--diff`. |
 | `--report-html FILE.html` | off | Save that page somewhere else. |
 | `--frames-dir DIR` | `shorts-qa-frames` | Where pictures are saved. Pictures from the last run in that folder are replaced. |
 | `--min-duration SEC` | 3 | Shortest allowed length. |

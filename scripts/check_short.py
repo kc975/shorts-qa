@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Check a vertical short-form video locally, with no AI and no network.
+"""Check vertical short-form videos locally, with no AI and no network.
 
 Usage: python3 check_short.py VIDEO [--json] [--frames-dir DIR] [--allow-silent]
            [--min-duration SEC] [--max-duration SEC] [--max-silence SEC] [--max-static SEC]
            [--bar-check auto|strict|off] [--min-bar PERCENT]
            [--platform shorts|reels|tiktok] [--html] [--report-html FILE.html]
+       python3 check_short.py --batch FOLDER [same options]
+       python3 check_short.py --diff OLD_VIDEO NEW_VIDEO [same options, except the HTML ones]
 
 Exit codes: 0 = PASS or WARN, 1 = FAIL, 2 = could not check.
 Needs Python 3.9+ and ffmpeg (which includes ffprobe).
@@ -19,6 +21,7 @@ import sys
 from collections import Counter
 from pathlib import Path
 
+import compare
 import html_report
 
 WIDTH, HEIGHT = 1080, 1920
@@ -476,12 +479,16 @@ def changed_settings(args):
             if name in LIMIT_OPTIONS and value != normal[name]}
 
 
-def print_report(report):
-    print(f"shorts-qa report: {report['file']}")
+def print_settings(report):
     if report["changed_settings"]:
         print("Changed settings: " + ", ".join(
             f"{name.replace('_', '-')} = {'on' if value is True else value}"
             for name, value in report["changed_settings"].items()))
+
+
+def print_report(report):
+    print(f"shorts-qa report: {report['file']}")
+    print_settings(report)
     for item in report["checks"]:
         print(f"[{item['status']}] {item['name']}: {item['detail']}")
         if item["fix"]:
@@ -525,7 +532,9 @@ def positive(text):
 
 def build_parser():
     parser = argparse.ArgumentParser(description="Check a vertical short-form video locally.")
-    parser.add_argument("video", help="video file to check (never modified)")
+    parser.add_argument("video", nargs="?", help="video file to check (never modified)")
+    parser.add_argument("--batch", metavar="FOLDER", help="check every video directly inside this folder")
+    parser.add_argument("--diff", nargs=2, metavar=("OLD", "NEW"), help="compare two versions of a video")
     parser.add_argument("--frames-dir", default="shorts-qa-frames",
                         help="where to save key frames (default: %(default)s)")
     parser.add_argument("--min-duration", type=positive, default=3, metavar="SEC",
@@ -552,21 +561,81 @@ def build_parser():
     return parser
 
 
+def save_page(page, text):
+    try:
+        page.write_text(text, encoding="utf-8")
+    except OSError as error:
+        raise CannotCheck(f"the HTML report cannot be saved ({error.strerror}).")
+
+
+def run_single(args):
+    page = html_target(args, args.video)
+    report = check(args.video, args.frames_dir, args)
+    if page:
+        save_page(page, single_page(report, args.frames_dir))
+    return report, print_report, page
+
+
+def single_page(report, folder):
+    stills = small_stills(find_tools()["ffmpeg"], folder)
+    return html_report.video_page(report, stills, SAFE_ZONES[report["platform"]], ZONE_COLORS)
+
+
+def run_batch(args):
+    find_tools()
+    if not Path(args.batch).is_dir():
+        raise CannotCheck(f"no folder found named '{Path(args.batch).name}'.")
+    videos = compare.find_videos(args.batch)
+    if not videos:
+        raise CannotCheck(f"no videos found directly inside '{Path(args.batch).resolve().name}'.")
+    page = html_target(args, *videos)
+
+    def check_one(video):
+        folder = Path(args.frames_dir) / video.name  # its own folder, so pictures never mix
+        try:
+            report = check(video, folder, args)
+            if page:
+                save_page(folder / HTML_NAME, single_page(report, folder))
+            return report
+        except CannotCheck as problem:  # one bad file must not stop the rest
+            return {"result": "ERROR", "error": str(problem)}
+
+    report = compare.batch(videos, check_one)
+    report.update(platform=args.platform, changed_settings=changed_settings(args))
+    if page:
+        # Links only work when the page sits next to the folders it points to.
+        save_page(page, html_report.batch_page(report, HTML_NAME if not args.report_html else None))
+    return report, compare.print_batch, page
+
+
+def run_diff(args):
+    reports = []
+    for label, video in zip(("old", "new"), args.diff):
+        try:
+            reports.append(check(video, Path(args.frames_dir) / label, args))
+        except CannotCheck as problem:
+            raise CannotCheck(f"{label} video: {problem}")
+    report = compare.diff(*reports)
+    report.update(platform=args.platform, changed_settings=changed_settings(args))
+    return report, compare.print_diff, None
+
+
 def main():
     parser = build_parser()
     args = parser.parse_args()
+    if sum(bool(mode) for mode in (args.video, args.batch, args.diff)) != 1:
+        parser.error("give one video, or --batch FOLDER, or --diff OLD NEW")
+    if args.diff and (args.html or args.report_html):
+        parser.error("the HTML report works with one video or --batch, not with --diff")
     if args.min_duration > args.max_duration:
         parser.error("--min-duration cannot be larger than --max-duration")
     try:
-        page = html_target(args, args.video)
-        report = check(args.video, args.frames_dir, args)
-        if page:
-            stills = small_stills(find_tools()["ffmpeg"], args.frames_dir)
-            page.write_text(html_report.video_page(report, stills, SAFE_ZONES[args.platform], ZONE_COLORS),
-                            encoding="utf-8")
+        mode = run_batch if args.batch else run_diff if args.diff else run_single
+        report, show, page = mode(args)
     except CannotCheck as problem:
         if args.json:
-            print(json.dumps({"file": Path(args.video).name, "result": "ERROR", "error": str(problem)}))
+            error = {"result": "ERROR", "error": str(problem)}
+            print(json.dumps({"file": Path(args.video).name, **error} if args.video else error))
         else:
             print(f"ERROR: {problem}", file=sys.stderr)
             print("RESULT: COULD NOT CHECK", file=sys.stderr)
@@ -574,10 +643,12 @@ def main():
     if args.json:
         print(json.dumps(report, indent=2))
     else:
-        print_report(report)
+        show(report)
+        if show is not print_report:
+            print_settings(report)
         if page:
             print(f"HTML report saved: {page.name}")
-    return 1 if report["result"] == "FAIL" else 0
+    return {"FAIL": 1, "ERROR": 2}.get(report["result"], 0)
 
 
 if __name__ == "__main__":

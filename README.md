@@ -54,6 +54,22 @@ python3 scripts/check_short.py my-video.mp4 --platform tiktok --html
 
 `--platform` can be `shorts` (the default), `reels` or `tiktok`. It only moves the boxes; the checks stay the same. **The box positions are estimates.** They have not been compared with the real apps, which also change their layouts.
 
+## Check a whole folder
+
+```bash
+python3 scripts/check_short.py --batch my-videos --html
+```
+
+You get a table with the videos that need the most work first, plus the most common issues. It looks at videos directly inside the folder, not in folders within it. With `--html`, the summary page links to a page for each video.
+
+## Compare an old and a new version
+
+```bash
+python3 scripts/check_short.py --diff old.mp4 new.mp4
+```
+
+It lists what was fixed, what is still there and what got worse, along with changes in length, loudness, silence, cuts and black edges.
+
 ## What it checks
 
 - Size, shape and length

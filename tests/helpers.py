@@ -38,9 +38,9 @@ class CheckerCase(unittest.TestCase):
         subprocess.run([*command, "-vf", video, "-c:v", "mpeg4", "-q:v", "3", str(path)], check=True)
         return path
 
-    def check(self, video, *flags, env=None):
-        return subprocess.run([sys.executable, str(SCRIPT), str(video), "--frames-dir", str(self.tmp / "frames"), *flags],
-                              capture_output=True, text=True, env=env)
+    def check(self, *arguments, env=None):
+        return subprocess.run([sys.executable, str(SCRIPT), "--frames-dir", str(self.tmp / "frames"),
+                               *map(str, arguments)], capture_output=True, text=True, env=env)
 
     def assert_output(self, result, code, *lines):
         output = result.stdout + result.stderr

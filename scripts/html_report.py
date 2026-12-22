@@ -1,6 +1,7 @@
 """Build the shorts-qa HTML report. Everything is inside one file and nothing loads from the internet."""
 import base64
 from html import escape
+from urllib.parse import quote
 
 STYLE = """
 :root{color-scheme:light dark;--bg:#f6f6f4;--card:#fff;--ink:#1c1d1f;--soft:#5f636b;--line:#dddeda;
@@ -18,7 +19,7 @@ h1{font-size:24px;margin:0;overflow-wrap:anywhere}h2{font-size:18px;margin:36px 
 .soft{color:var(--soft)}p{margin:8px 0}
 .scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;background:var(--card)}
 th,td{text-align:left;vertical-align:top;padding:9px 12px;border-bottom:1px solid var(--line)}
-th{font-size:13px;color:var(--soft)}td{overflow-wrap:anywhere}td.nowrap{white-space:nowrap}
+th{font-size:13px;color:var(--soft)}td{overflow-wrap:anywhere}td.nowrap{white-space:nowrap}td ul{margin:0;padding-left:18px}a{color:inherit}
 ol.fixes{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px 16px 14px 40px;margin:0}
 .fixes li{margin:6px 0}
 .stills{display:grid;grid-template-columns:repeat(5,minmax(120px,1fr));gap:12px;overflow-x:auto}
@@ -135,3 +136,26 @@ def video_page(report, stills, zones, colors):
         "<h2>All checks</h2>",
         f'<div class="scroll"><table><tr><th>Status</th><th>Check</th><th>Result</th></tr>{rows}</table></div>',
         '<p class="soft">Made by shorts-qa on this computer. Limits are project defaults, not platform rules.</p>']))
+
+
+def batch_page(report, link_name):
+    """Build the folder scorecard. `link_name` is each video's own page, or None for no links."""
+    counts = " ".join(f"{badge(status)} {report['counts'][status]}" for status in ("PASS", "WARN", "FAIL", "ERROR"))
+    rows = []
+    for row in report["videos"]:
+        name = escape(row["file"])
+        if link_name and row["result"] != "ERROR":
+            name = f'<a href="{quote(row["file"])}/{link_name}">{name}</a>'
+        issues = "".join(f"<li>{badge(i['status'], True)} <strong>{escape(i['name'])}:</strong> "
+                         f"{escape(i['detail'])}. {escape(i['fix'])}</li>" for i in row["issues"])
+        text = escape(row["error"]) if row["error"] else f"<ul>{issues}</ul>" if issues else "No issues found."
+        rows.append(f"<tr><td>{row['rank']}</td><td class=\"nowrap\">{badge(row['result'], True)}</td>"
+                    f"<td>{name}</td><td>{text}</td></tr>")
+    top = "".join(f"<li><strong>{escape(t['name'])}:</strong> {t['FAIL']} FAIL, {t['WARN']} WARN</li>"
+                  for t in report["top_issues"])
+    return page("shorts-qa: folder report", "\n".join([
+        f"<h1>Folder report: {len(report['videos'])} checked</h1><p>{counts}</p>", settings_line(report),
+        "<h2>Most common issues</h2>", f"<ul>{top}</ul>" if top else "<p>No issues found.</p>",
+        "<h2>Videos, most work first</h2>",
+        '<div class="scroll"><table><tr><th>#</th><th>Result</th><th>Video</th><th>What was found</th></tr>'
+        + "".join(rows) + "</table></div>"]))

@@ -18,7 +18,7 @@
 
 - [x] Milestone 1: tell black bars from dark scenes
 - [x] Milestone 2: platform presets and HTML report
-- [ ] Milestone 3: batch and before/after modes
+- [x] Milestone 3: batch and before/after modes
 - [ ] Milestone 4: skill evals, docs and CI
 
 ## Still open
