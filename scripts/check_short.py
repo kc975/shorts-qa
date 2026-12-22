@@ -220,10 +220,11 @@ def scan_picture(ffmpeg, video, stream, seconds, max_static):
     result = run([ffmpeg, "-v", "error", "-nostdin", *LOCAL_ONLY, "-t", f"{seconds:.3f}",
                   "-i", str(video), "-map", f"0:{stream['index']}", "-vf", filters,
                   "-f", "null", "-"])
-    cuts, frozen, at = [], [], None
+    cuts, frozen, at, gap = [], [], None, 0
     for line in result.stdout.splitlines():
         if line.startswith("frame:"):
-            at = float(line.rsplit("pts_time:", 1)[1])
+            before, at = at, float(line.rsplit("pts_time:", 1)[1])
+            gap = at - before if before is not None else 0  # time between the last two pictures
             continue
         key, _, value = line.partition("=")
         name = key.rsplit(".", 1)[-1]
@@ -236,7 +237,7 @@ def scan_picture(ffmpeg, video, stream, seconds, max_static):
     if result.returncode != 0 or at is None:
         raise CannotCheck("ffmpeg could not scan the picture. The file may be damaged.")
     # A held last frame can also end early, so only call it cut off if ffmpeg reported damage too.
-    stops = round(at, 2) if result.stderr.strip() and seconds - at > MISSING_END else None
+    stops = round(at, 2) if result.stderr.strip() and seconds - at > MISSING_END + gap else None
     return cuts, gaps(frozen, seconds), stops
 
 

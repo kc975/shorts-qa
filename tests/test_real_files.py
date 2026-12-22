@@ -7,6 +7,7 @@ import subprocess
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 from urllib.parse import unquote
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -191,10 +192,26 @@ class BadFileTests(CheckerCase):
 
     def test_still_ending_in_a_healthy_file_is_not_called_cut_off(self):
         # Screen recordings can hold one last picture for a while instead of repeating it.
-        held = self.tmp / "held.mkv"
-        ffmpeg("-i", self.good, "-vf", "select='lt(t,6)'", "-fps_mode", "vfr", "-c:v", "mpeg4", "-q:v", "3", held)
+        short, held = self.tmp / "short.mp4", self.tmp / "held.mp4"
+        ffmpeg("-i", self.good, "-vf", "select='lt(t,6)'", "-fps_mode", "vfr", "-c:v", "mpeg4", "-q:v", "3", short)
+        ffmpeg("-i", short, "-c", "copy", "-bsf:v", r"setts=duration=if(gte(PTS*TB\,5.85)\,2.1/TB\,DURATION)", held)
         report = json.loads(self.check(held, "--json").stdout)
-        self.assertEqual(next(c["status"] for c in report["checks"] if c["id"] == "duration"), "PASS")
+        duration = next(c for c in report["checks"] if c["id"] == "duration")
+        self.assertEqual(duration["status"], "PASS", duration)
+        self.assertEqual(duration["data"]["scanned_seconds"], 8, "the picture itself must last 8 seconds")
+
+    def test_cut_off_needs_damage_and_a_missing_end(self):
+        def stops(pictures_a_second, last, message):
+            times = [n / pictures_a_second for n in range(int(last * pictures_a_second) + 1)]
+            text = "".join(f"frame:0 pts:0 pts_time:{at}\nlavfi.scene_score=0.0\n" for at in times)
+            result = subprocess.CompletedProcess([], 0, stdout=text, stderr=message)
+            with mock.patch.object(check_short, "run", return_value=result):
+                return check_short.scan_picture("ffmpeg", "clip.mp4", {"index": 0}, 8, 4)[2]
+
+        self.assertEqual(stops(10, 7, "some damage"), 7)
+        self.assertIsNone(stops(10, 7, ""), "no damage was reported")
+        self.assertIsNone(stops(10, 7.9, "some damage"), "nothing is missing")
+        self.assertIsNone(stops(1, 7, "some damage"), "at 1 picture a second, the last one starts at 7s")
 
     @unittest.skipIf(not hasattr(os, "geteuid") or os.geteuid() == 0, "an administrator can open every folder")
     def test_folder_that_cannot_be_opened(self):
