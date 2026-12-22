@@ -3,6 +3,7 @@
 
 Usage: python3 check_short.py VIDEO [--json] [--frames-dir DIR] [--allow-silent]
            [--min-duration SEC] [--max-duration SEC] [--max-silence SEC] [--max-static SEC]
+           [--bar-check auto|strict|off] [--min-bar PERCENT]
 
 Exit codes: 0 = PASS or WARN, 1 = FAIL, 2 = could not check.
 Needs Python 3.9+ and ffmpeg (which includes ffprobe).
@@ -24,7 +25,15 @@ FRAME_NAMES = ("start", "25pct", "50pct", "75pct", "end")
 SHEET_NAME = "shorts-qa-contact-sheet.png"
 
 # Limits below are this project's starting points, not platform rules.
+SAMPLE_SIZE = (270, 480)  # small copies are enough to judge bars
 MIN_BAR = 0.03          # ignore dark edges thinner than 3 percent of the picture
+MAX_BARS = 0.85         # if this much is black, it is a background, not bars
+BLACK_LEVEL = 20        # this dark or darker counts as black (0 to 255)
+BRIGHT_LEVEL = 36       # clearly brighter than black
+SPECKS = 0.02           # a line can have this share of brighter dots and still count as black
+HELD_SHARE = 0.3        # how often a bar's edge must be seen in the same place
+EDGE_DEPTHS = (2, 8)    # how many lines inside the edge to look for picture
+EDGE_FILL = 0.8         # how much of those lines must show picture
 BAR_FAIL_SHARE = 0.5    # bars in over half the frames = FAIL
 BAR_WARN_SHARE = 0.1    # bars in over a tenth of the frames = WARN
 CUT_SCORE = 0.2         # how different two frames must be to count as a cut (0 to 1)
@@ -36,6 +45,8 @@ CLIP_DB = -0.05         # peaks at (or rounding to) 0 dB may be distorted
 
 # Areas app buttons and captions often cover: x, y, width, height as shares of the picture.
 SAFE_ZONES = (("red", 0.84, 0.40, 0.16, 0.35), ("orange", 0.0, 0.75, 1.0, 0.25))
+LIMIT_OPTIONS = ("min_duration", "max_duration", "max_silence", "max_static", "allow_silent",
+                 "bar_check", "min_bar")
 # Only read local files, even if the input is a playlist that points online.
 LOCAL_ONLY = ["-protocol_whitelist", "file"]
 
@@ -62,10 +73,10 @@ def clock(value):
         return None
 
 
-def run(command):
+def run(command, text=True):
     try:
         return subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True,
-                              text=True, errors="replace", timeout=TIMEOUT_SECONDS)
+                              text=text, errors="replace" if text else None, timeout=TIMEOUT_SECONDS)
     except subprocess.TimeoutExpired:
         raise CannotCheck(f"{Path(command[0]).name} took longer than {TIMEOUT_SECONDS} seconds.")
 
@@ -162,34 +173,29 @@ def make_sheet(ffmpeg, frames, sheet):
 
 
 def scan_picture(ffmpeg, video, stream, seconds, max_static):
-    """Watch the whole picture once. Return bar sizes, cut times and frozen stretches."""
+    """Watch the whole picture once. Return cut times and frozen stretches."""
     filters = ("setpts=PTS-STARTPTS,scale=270:480,format=yuv420p,"
-               "cropdetect=limit=24:round=2:reset=1,"
                f"freezedetect=n={FREEZE_NOISE}:d={max_static},"
                "select='gte(scene,0)',metadata=print:file=-")
     result = run([ffmpeg, "-v", "error", "-nostdin", *LOCAL_ONLY, "-t", f"{seconds:.3f}",
                   "-i", str(video), "-map", f"0:{stream['index']}", "-vf", filters,
                   "-f", "null", "-"])
-    frames, cuts, frozen, at = [], [], [], 0.0
+    cuts, frozen, at = [], [], None
     for line in result.stdout.splitlines():
         if line.startswith("frame:"):
             at = float(line.rsplit("pts_time:", 1)[1])
-            frames.append({})
             continue
         key, _, value = line.partition("=")
         name = key.rsplit(".", 1)[-1]
-        if key.startswith("lavfi.cropdetect."):
-            frames[-1][name] = float(value)
-        elif name == "scene_score" and float(value) >= CUT_SCORE:
+        if name == "scene_score" and float(value) >= CUT_SCORE:
             cuts.append(round(at, 2))
         elif name == "freeze_start":
             frozen.append([float(value), seconds])  # stays open if it lasts to the end
         elif name == "freeze_end" and frozen:
             frozen[-1][1] = float(value)
-    measured = [frame for frame in frames if "w" in frame]
-    if result.returncode != 0 or not measured:
+    if result.returncode != 0 or at is None:
         raise CannotCheck("ffmpeg could not scan the picture. The file may be damaged.")
-    return measured, cuts, gaps(frozen, seconds)
+    return cuts, gaps(frozen, seconds)
 
 
 def scan_sound(ffmpeg, video, stream, seconds, max_silence):
@@ -223,30 +229,100 @@ def describe(pairs):
     return ", ".join(f"{start:.2f}s to {end:.2f}s" for start, end in pairs)
 
 
-def bars_result(frames):
-    """Judge black bars from the picture area found in each frame."""
-    lit = [f for f in frames if f["w"] > 0 and f["h"] > 0]  # fully black frames have no area
-    if not lit:
+def sample_frames(ffmpeg, video, stream, seconds):
+    """Return small copies of frames spread evenly across the video, as raw RGB bytes."""
+    rate = max(8 / seconds, min(2, 40 / seconds))  # two a second, but never under 8 or over 40
+    width, height = SAMPLE_SIZE
+    result = run([ffmpeg, "-v", "error", "-nostdin", *LOCAL_ONLY, "-t", f"{seconds:.3f}",
+                  "-i", str(video), "-map", f"0:{stream['index']}",
+                  "-vf", f"setpts=PTS-STARTPTS,fps={rate:.4f},scale={width}:{height},format=rgb24",
+                  "-f", "rawvideo", "-"], text=False)
+    size = width * height * 3
+    frames = [result.stdout[at:at + size] for at in range(0, len(result.stdout) - size + 1, size)]
+    if result.returncode != 0 or not frames:
+        raise CannotCheck("ffmpeg could not scan the picture. The file may be damaged.")
+    return frames
+
+
+def brighter_than(frame, level):
+    """Return one byte per pixel: 1 where any colour is brighter than `level`, else 0."""
+    table = bytes(int(value > level) for value in range(256))
+    mask = 0
+    for colour in range(3):
+        mask |= int.from_bytes(frame[colour::3].translate(table), "big")
+    return mask.to_bytes(len(frame) // 3, "big")
+
+
+def find_bars(frames, sideways, min_bar):
+    """Look for a dark strip on two opposite sides. Return None, or what was found.
+
+    A real bar is flat black, holds still, and ends in a sharp straight edge that runs the
+    whole way across. Dark scenes fade out, and text or objects on black don't reach the sides.
+    """
+    width, height = SAMPLE_SIZE
+    size, length = (width, height) if sideways else (height, width)
+
+    def lines(mask):
+        if sideways:
+            return [mask[x::width] for x in range(width)]
+        return [mask[y * width:(y + 1) * width] for y in range(height)]
+
+    looks = []  # for each frame: thickness of both dark strips, and the bright pixels
+    for frame in frames:
+        lit = [i for i, line in enumerate(lines(brighter_than(frame, BLACK_LEVEL)))
+               if sum(line) > length * SPECKS]
+        if lit:  # a fully black frame says nothing about bars
+            looks.append((lit[0], size - 1 - lit[-1], lines(brighter_than(frame, BRIGHT_LEVEL))))
+    if not looks:
+        return None
+    thinnest = size * min_bar
+    spot = tuple(min(look[side] for look in looks) for side in (0, 1))  # dark in every frame
+    if min(spot) < thinnest:  # not there the whole time, so use the most common position
+        steady = Counter(look[:2] for look in looks if min(look[:2]) >= thinnest)
+        if not steady:
+            return None
+        spot = steady.most_common(1)[0][0]
+    barred = [look for look in looks if look[0] >= spot[0] - 1 and look[1] >= spot[1] - 1]
+
+    def is_real_edge(side):
+        held = [look[2] for look in barred if abs(look[side] - spot[side]) <= 1]
+        if len(held) < len(barred) * HELD_SHARE:
+            return False
+        for depth in EDGE_DEPTHS:  # just inside the picture, then a little further in
+            row = spot[side] + depth
+            row = row if side == 0 else size - 1 - row
+            if not 0 <= row < size:
+                return False
+            # Add up all frames, so dark footage with real bars still shows its full edge.
+            seen = bytes(map(max, zip(*(rows[row] for rows in held)))) if len(held) > 1 else held[0][row]
+            end = max(1, round(length * MIN_BAR))
+            if sum(seen) < length * EDGE_FILL or not any(seen[:end]) or not any(seen[-end:]):
+                return False
+        return True
+
+    covered = sum(spot) / size
+    return {"side": "left and right" if sideways else "top and bottom",
+            "share_of_frames": round(len(barred) / len(looks), 2), "covered": round(covered, 2),
+            "certain": covered <= MAX_BARS and is_real_edge(0) and is_real_edge(1)}
+
+
+def bars_result(frames, mode, min_bar):
+    """Judge black bars. `frames` is None when the check is switched off."""
+    if frames is None:
+        return "SKIP", "switched off by --bar-check off", {}
+    if not any(any(brighter_than(frame, BLACK_LEVEL)) for frame in frames):
         return "FAIL", "the picture is black all the way through", {"share_of_frames": 1.0}
-    worst = (0, "", 0, 0)
-    for label, low, high, size in (("top and bottom", "y1", "y2", 480), ("left and right", "x1", "x2", 270)):
-        sides = [(f[low] / size, (size - 1 - f[high]) / size) for f in lit]
-        always = tuple(min(side) for side in zip(*sides))  # dark in every single frame
-        if min(always) >= MIN_BAR:
-            found = (1.0, label, *always)
-        else:  # Bars hold still; dark scenes wander. So count the most common position.
-            steady = Counter((round(a, 2), round(b, 2)) for a, b in sides if min(a, b) >= MIN_BAR)
-            if not steady:
-                continue
-            spot, count = steady.most_common(1)[0]
-            found = (count / len(lit), label, *spot)
-        worst = max(worst, found)
-    share, label, first, second = worst
-    data = {"share_of_frames": round(share, 2), "covered": round(first + second, 2)}
-    if share <= BAR_WARN_SHARE:
+    found = [bars for bars in (find_bars(frames, sideways, min_bar) for sideways in (False, True))
+             if bars and bars["share_of_frames"] > BAR_WARN_SHARE]
+    if not found:
         return "PASS", "no steady black bars found", {"share_of_frames": 0.0, "covered": 0.0}
-    detail = f"{label}, covering {first + second:.0%} of the picture in {share:.0%} of frames"
-    return "FAIL" if share > BAR_FAIL_SHARE else "WARN", detail, data
+    worst = max(found, key=lambda bars: (bars["certain"], bars["share_of_frames"], bars["covered"]))
+    detail = (f"{worst['side']}, covering {worst['covered']:.0%} of the picture "
+              f"in {worst['share_of_frames']:.0%} of frames")
+    if not worst["certain"]:
+        detail = f"dark areas {detail}; this looks like a dark scene or black background, not clear bars"
+    fails = worst["share_of_frames"] > BAR_FAIL_SHARE and (worst["certain"] or mode == "strict")
+    return "FAIL" if fails else "WARN", detail, worst
 
 
 def pacing_result(cuts, seconds, max_static):
@@ -309,7 +385,8 @@ def check(args):
 
     # A video over the limit already fails, so never scan further than the limit.
     scan_seconds = min(video_seconds, args.max_duration)
-    frames, cuts, frozen = scan_picture(ffmpeg, video, stream, scan_seconds, args.max_static)
+    cuts, frozen = scan_picture(ffmpeg, video, stream, scan_seconds, args.max_static)
+    samples = None if args.bar_check == "off" else sample_frames(ffmpeg, video, stream, scan_seconds)
     audio = next((s for s in info["streams"] if s.get("codec_type") == "audio"), None)
     sound = scan_sound(ffmpeg, video, audio, scan_seconds, args.max_silence) if audio else None
     saved, failed = extract_frames(ffmpeg, video, stream, video_seconds, Path(args.frames_dir))
@@ -326,7 +403,7 @@ def check(args):
         ("duration", "Duration", verdict(args.min_duration <= seconds <= args.max_duration),
          f"{seconds:.2f}s (allowed {args.min_duration:g}s to {args.max_duration:g}s)",
          {"seconds": round(seconds, 2)}),
-        ("black_bars", "Black bars", *bars_result(frames)),
+        ("black_bars", "Black bars", *bars_result(samples, args.bar_check, args.min_bar / 100)),
         *sound_results(sound, args),
         ("cut_pacing", "Cut pacing", *pacing_result(cuts, scan_seconds, args.max_static)),
         ("frozen_picture", "Frozen picture", "WARN" if frozen else "PASS",
@@ -339,13 +416,25 @@ def check(args):
     statuses = [status for _, _, status, _, _ in results]
     return {
         "file": video.name,
+        "changed_settings": changed_settings(args),
         "result": next((s for s in ("FAIL", "WARN") if s in statuses), "PASS"),
         "checks": [dict(zip(("id", "name", "status", "detail", "data"), row)) for row in results],
     }
 
 
+def changed_settings(args):
+    """List every limit that is not the default, so a loosened check is never hidden."""
+    normal = vars(build_parser().parse_args([args.video]))
+    return {name: value for name, value in vars(args).items()
+            if name in LIMIT_OPTIONS and value != normal[name]}
+
+
 def print_report(report):
     print(f"shorts-qa report: {report['file']}")
+    if report["changed_settings"]:
+        print("Changed settings: " + ", ".join(
+            f"{name.replace('_', '-')} = {'on' if value is True else value}"
+            for name, value in report["changed_settings"].items()))
     for item in report["checks"]:
         print(f"[{item['status']}] {item['name']}: {item['detail']}")
     print(f"RESULT: {report['result']}")
@@ -358,7 +447,7 @@ def positive(text):
     return value
 
 
-def main():
+def build_parser():
     parser = argparse.ArgumentParser(description="Check a vertical short-form video locally.")
     parser.add_argument("video", help="video file to check (never modified)")
     parser.add_argument("--frames-dir", default="shorts-qa-frames",
@@ -373,7 +462,17 @@ def main():
                         help="warn if the picture freezes, or shots average, this long (default: %(default)s)")
     parser.add_argument("--allow-silent", action="store_true",
                         help="accept a video with no audio track or an effectively mute one")
+    parser.add_argument("--bar-check", choices=("auto", "strict", "off"), default="auto",
+                        help="auto: only warn when dark edges might be a dark scene; "
+                             "strict: fail those too; off: skip the check (default: %(default)s)")
+    parser.add_argument("--min-bar", type=positive, default=MIN_BAR * 100, metavar="PERCENT",
+                        help="ignore bars thinner than this share of the picture (default: %(default)s)")
     parser.add_argument("--json", action="store_true", help="print the report as JSON")
+    return parser
+
+
+def main():
+    parser = build_parser()
     args = parser.parse_args()
     if args.min_duration > args.max_duration:
         parser.error("--min-duration cannot be larger than --max-duration")

@@ -31,3 +31,11 @@ One line each: what was chosen, and why.
 - **The demo video's maker is not in the repo:** it was a one-off, and v0.2 stays small.
 - **The validator accepts simple headers only:** Python has no built-in YAML reader, and add-ons are not allowed.
 - **Tests are split into groups:** they can run side by side, which is faster.
+
+## v0.3
+
+- **Bars are judged from small copies of real frames, not ffmpeg's `cropdetect`:** averaging whole rows made thin text and dim scenes look like bars.
+- **Only clear bars FAIL:** they must be flat black, hold still, and end in a sharp straight edge that runs the whole way across. Anything less is a WARN with the reason.
+- **Black on all four sides is a WARN:** a small video inside a frame and a picture placed on black look the same to a script.
+- **`--bar-check strict` keeps the old, tougher behaviour:** useful for people who never use black backgrounds.
+- **Reports list every changed limit:** otherwise switching a check off would be an invisible way to pass.

@@ -100,7 +100,7 @@ python3 scripts/validate_skill.py
 - All limits, and the red and orange areas, are this project's estimates, not official platform rules.
 - It marks the areas apps often cover, but it can't spot covered text or faces for you.
 - Bars filled with blur, colour or text are not detected, and the cut count is an estimate.
-- A plain black background can be mistaken for black bars, so check the safe-zone sheet if that FAIL looks wrong.
+- It can't always tell black bars from a dark scene. When it isn't sure, it gives a WARN and says so instead of a FAIL.
 - A PASS means the file is technically fine, not that people will like the video.
 
 ## AI-assisted

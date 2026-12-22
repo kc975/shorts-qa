@@ -131,9 +131,57 @@ class BarTests(CheckerCase):
         dark = self.make("dark.mp4", video=f"{CUTS},drawbox=y=1500:w=iw:h=420:t=fill:c=black")
         self.assert_checks(dark, "PASS")
 
+    def test_bar_check_can_be_tuned_and_the_report_says_so(self):
+        letter = self.make("tuned.mp4", video=f"{CUTS},scale=1080:1720,pad=1080:1920:-1:-1:black,setsar=1")
+        self.assert_checks(letter, "FAIL", black_bars="FAIL")
+        self.assert_checks(letter, "PASS", "--min-bar", "8")
+        self.assert_checks(letter, "PASS", "--bar-check", "off", black_bars="SKIP")
+        self.assertIn("Changed settings: bar-check = off", self.check(letter, "--bar-check", "off").stdout)
+
     def test_all_black_picture_fails(self):
         black = self.make("black.mp4", picture="color=black:size=1080x1920:rate=10:duration=8", video="null")
         self.assert_checks(black, "FAIL", black_bars="FAIL", cut_pacing="WARN", frozen_picture="WARN")
+
+
+class DarkSceneTests(CheckerCase):
+    def bars_status(self, video, *flags):
+        report = json.loads(self.check(video, "--json", *flags).stdout)
+        return {c["id"]: c["status"] for c in report["checks"]}["black_bars"], report
+
+    def test_dark_footage_with_real_bars_still_fails(self):
+        video = self.make("dim_letter.mp4", video=(
+            f"{CUTS},eq=brightness=-0.35:contrast=0.6,scale=1080:608,pad=1080:1920:-1:-1:black,setsar=1"))
+        self.assertEqual(self.bars_status(video)[0], "FAIL")
+
+    def test_centred_text_on_black_only_warns(self):
+        for name, letters in (("narrow", range(240, 800, 80)), ("wide", range(40, 1000, 80))):
+            # Each "letter" is an E: one upright stroke and three bars, 60 pixels wide.
+            boxes = [f"drawbox=x={x}:y={y}:w={w}:h={h}:color=white:t=fill" for x in letters
+                     for y, w, h in ((900, 14, 100), (900, 60, 14), (943, 60, 14), (986, 60, 14))]
+            video = self.make(f"text_{name}.mp4", picture="color=black:size=1080x1920:rate=10:duration=8",
+                              video=",".join(boxes))
+            status, report = self.bars_status(video)
+            self.assertEqual(status, "WARN", report)
+            self.assertIn("black background", json.dumps(report))
+        self.assertEqual(self.bars_status(video, "--bar-check", "strict")[0], "FAIL")
+
+    def test_centred_picture_on_black_only_warns(self):
+        video = self.make("card.mp4", video=f"{CUTS},scale=720:720,pad=1080:1920:-1:-1:black,setsar=1")
+        self.assert_checks(video, "WARN", black_bars="WARN")
+
+    def test_moody_scenes_do_not_fail(self):
+        # Made small and enlarged, because drawing light pixel by pixel is slow.
+        small = "color=black:size=108x192:rate=10:duration=8"
+        scenes = {
+            "glow": "20+150*exp(-pow((Y-96)/30,2))",                       # soft band, holds still
+            "lamp": "18+160*exp(-(pow(X-54-30*sin(T),2)+pow(Y-96-40*cos(T),2))/500)",  # moving light
+            "grain": "30+25*random(1)+60*exp(-pow((Y-96)/40,2))",            # noisy night footage
+        }
+        for name, light in scenes.items():
+            video = self.make(f"{name}.mp4", picture=small,
+                              video=f"geq=lum='{light}':cb=128:cr=128,scale=1080:1920,setsar=1")
+            status, report = self.bars_status(video)
+            self.assertIn(status, ("PASS", "WARN"), (name, report))
 
 
 class SoundTests(CheckerCase):

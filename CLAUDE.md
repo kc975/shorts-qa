@@ -5,7 +5,7 @@ A portable Agent Skill that checks vertical short videos (1080x1920) with a loca
 ## Commands
 - Check a video: `python3 scripts/check_short.py VIDEO`
 - Full test suite: `python3 -m unittest discover -s tests -v`
-- One group: `python3 -m unittest tests.test_check_short.SoundTests` (also `ReportTests`, `ShapeTests`, `BarTests`, `MovementTests`)
+- One group: `python3 -m unittest tests.test_check_short.SoundTests` (also `ReportTests`, `ShapeTests`, `BarTests`, `DarkSceneTests`, `MovementTests`)
 - Groups use separate temporary folders, so they can run at the same time.
 - Validate the skill: `python3 scripts/validate_skill.py` (and `skills-ref validate .` only if already installed)
 

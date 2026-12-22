@@ -14,6 +14,13 @@
 - [x] Add the GitHub Actions file
 - [x] Update the skill, checklist, README, examples and demo picture
 
+## v0.3
+
+- [x] Milestone 1: tell black bars from dark scenes
+- [ ] Milestone 2: platform presets and HTML report
+- [ ] Milestone 3: batch and before/after modes
+- [ ] Milestone 4: skill evals, docs and CI
+
 ## Still open
 
 - [ ] Try it on real videos and adjust the limits if needed

@@ -37,7 +37,7 @@ Run the free local check first. Only spend AI video-review tokens on a video tha
 ## Rules
 
 - **Never edit the checker script to make a video pass.** If you think it has a bug, show the evidence and let the user decide.
-- **Never loosen the limits to make a video pass.** Change an option only when the user asks for that limit.
+- **Never loosen the limits to make a video pass.** Change an option, including `--bar-check off`, only when the user asks for it. If the report lists `changed_settings`, tell the user.
 - **Never report a result without running the checker** on the current version of the file.
 - **Never overwrite the original video.** Save any fixed version under a new name, and only make one if the user asked for a fix.
 - **Retry at most 3 times, and only for a FAIL.** One retry is one fix plus one re-check. After 3, stop and report what still fails and what you tried.
@@ -50,7 +50,7 @@ Run the free local check first. Only spend AI video-review tokens on a video tha
 |---|---|---|
 | Resolution, aspect ratio | Not 1080x1920, or not 9:16 | |
 | Duration | Outside 3 to 180 seconds | |
-| Black bars | Bars in more than half the frames | Bars in more than a tenth of the frames |
+| Black bars | Clear bars in more than half the frames, or an all-black picture | Clear bars in more than a tenth of the frames, or dark edges that might be a dark scene or black background |
 | Audio track | None | |
 | Loudness | Average below -45 dB (effectively mute) | Peaks reach 0 dB and may distort |
 | Dead air | | Silent for 0.8 seconds or more |
@@ -70,7 +70,8 @@ The boxes are approximate and differ by app. The script does not detect covered 
 ## Known blind spots
 
 - Bars filled with blur, colour or text are not seen as black bars.
-- A plain black background, such as centred text on black, can be reported as black bars. Look at the contact sheet before suggesting a crop. If the background looks deliberate, say so and let the user decide.
+- A black bars WARN about "dark areas" means the script could not tell bars from a dark scene. Look at the contact sheet before suggesting a crop. A picture with black on all four sides also gets this WARN.
+- Cuts in very dark footage are easy to miss, so its shots may look longer than they are.
 - A video longer than `--max-duration` is only scanned up to that limit, so later problems are not listed.
 - The cut count is an estimate. Fades and cuts between similar shots can be missed, and flashes can be counted.
 - Only the first audio track is measured. Quiet background noise above -40 dB does not count as silence.
@@ -85,6 +86,8 @@ The boxes are approximate and differ by app. The script does not detect covered 
 | `--max-duration SEC` | 180 | Longest allowed length. |
 | `--max-silence SEC` | 0.8 | Warn about silent gaps this long. |
 | `--max-static SEC` | 4 | Warn about frozen stretches, or an average shot, this long. |
+| `--bar-check MODE` | `auto` | `strict` fails uncertain dark edges too. `off` skips the check. |
+| `--min-bar PERCENT` | 3 | Ignore bars thinner than this share of the picture. |
 | `--allow-silent` | off | Accept a video with no audio track or an effectively mute one. |
 
 Sample reports: [PASS](examples/pass-report.md), [FAIL](examples/fail-report.md).
