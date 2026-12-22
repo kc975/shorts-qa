@@ -44,6 +44,7 @@ HELD_SHARE = 0.3        # how often a bar's edge must be seen in the same place
 EDGE_DEPTHS = (2, 8)    # how many lines inside the edge to look for picture
 EDGE_FILL = 0.8         # how much of those lines must show picture
 MISSING_END = 0.5       # damaged, and the picture stops this many seconds early = cut off
+HELD_END = 0.1          # a last picture shown for longer than this many seconds is being held
 BAR_FAIL_SHARE = 0.5    # bars in over half the frames = FAIL
 BAR_WARN_SHARE = 0.1    # bars in over a tenth of the frames = WARN
 CUT_SCORE = 0.2         # how different two frames must be to count as a cut (0 to 1)
@@ -112,6 +113,21 @@ def probe(ffprobe, video):
     return info
 
 
+def picture_length(ffprobe, video, stream):
+    """Return how many seconds the stored pictures really cover, counting how long the last one is shown."""
+    result = run([ffprobe, "-v", "error", *LOCAL_ONLY, "-select_streams", str(stream["index"]),
+                  "-show_entries", "packet=pts_time,duration_time", "-of", "csv=p=0", "-i", str(video)])
+    starts, ends = [], []
+    for line in result.stdout.splitlines():
+        try:
+            start, length = (float(value) for value in line.split(",")[:2])
+        except ValueError:  # "N/A" means the file does not say
+            continue
+        starts.append(start)
+        ends.append(start + length)
+    return max(ends) - min(starts) if ends else 0
+
+
 def main_video_stream(info):
     """Return the first real video stream, ignoring embedded cover art."""
     for stream in info.get("streams", []):
@@ -164,10 +180,10 @@ def displayed_size(stream):
     return width, height, aspect
 
 
-def extract_frames(ffmpeg, video, stream, seconds, folder, zones, last):
+def extract_frames(ffmpeg, video, stream, seconds, folder, zones, held_from):
     """Save five stills plus the safe-zone sheet. Return (saved names, failed names).
 
-    `last` is when the last picture starts, for videos that hold it for a while, or None.
+    `held_from` is when the last picture starts, if the video holds it until the end, or None.
     ffmpeg runs inside `folder` and only sees plain file names, because it can misread a
     folder name such as "100%d", "a:b" or "-out".
     """
@@ -184,7 +200,9 @@ def extract_frames(ffmpeg, video, stream, seconds, folder, zones, last):
     end_times = [max(0, seconds - back) for back in (0.1, 0.5, 1.0)]
     times = [[0], [seconds * 0.25], [seconds * 0.5], [seconds * 0.75], end_times]
     for target, options in zip(targets, times):
-        for at in options if last is None else [*options, max(0, last - 0.01)]:
+        if held_from is not None and options[0] >= held_from:
+            options = [*options, max(0, held_from - 0.01)]
+        for at in options:
             run([ffmpeg, "-v", "error", "-nostdin", "-y", *LOCAL_ONLY,
                  "-ss", f"{at:.3f}", "-i", str(video), "-map", f"0:{stream['index']}",
                  "-vf", f"{rotation(stream)[1]}null", "-frames:v", "1", "-q:v", "3", "-update", "1", target.name], folder=folder)
@@ -492,8 +510,11 @@ def check(video, folder, args):
     samples = None if args.bar_check == "off" else sample_frames(ffmpeg, video, stream, scan_seconds)
     audio = next((s for s in info["streams"] if s.get("codec_type") == "audio"), None)
     sound = scan_sound(ffmpeg, video, audio, scan_seconds, args.max_silence) if audio else None
+    # Holding the last picture is fine, but a cut-off file looks similar, so the file has to prove it.
+    held = (scan_seconds == video_seconds and video_seconds - last > HELD_END
+            and picture_length(tools["ffprobe"], video, stream) >= video_seconds - HELD_END)
     saved, failed = extract_frames(ffmpeg, video, stream, video_seconds, Path(folder),
-                                   SAFE_ZONES[args.platform], last if stops is None else None)
+                                   SAFE_ZONES[args.platform], last if held else None)
 
     right_shape = abs(aspect / (WIDTH / HEIGHT) - 1) <= ASPECT_TOLERANCE
 
@@ -578,7 +599,7 @@ def small_stills(ffmpeg, folder):
         source = Path(folder) / f"shorts-qa-{number_}-{name}.jpg"
         if was_saved(source):
             result = run([ffmpeg, "-v", "error", "-nostdin", "-i", source.name, "-vf", "scale=360:-2",
-                          "-q:v", "4", "-f", "mjpeg", "-"], text=False, folder=folder)
+                          "-q:v", "4", "-f", "mjpeg", "-"], text=False, folder=Path(folder))
             stills.append((name.replace("pct", "%"), result.stdout))
     return stills
 
