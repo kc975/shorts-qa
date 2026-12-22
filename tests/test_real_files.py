@@ -257,12 +257,24 @@ class BadFileTests(CheckerCase):
         self.assertEqual(failed, ["shorts-qa-1-start.jpg", check_short.SHEET_NAME])
         self.assertEqual(len(saved), 4)
 
-    def test_half_scanned_video_is_never_called_held(self):
-        # The scan stops at the limit, so the last picture it saw is not the last one in the file.
-        args = check_short.build_parser().parse_args(["x", "--max-duration", "4"])
-        with mock.patch.object(check_short, "extract_frames", return_value=([], [])) as extract:
-            check_short.check(self.good, self.tmp / "unused", args)
-        self.assertIsNone(extract.call_args.args[-1])
+    def test_hidden_footage_in_a_trimmed_video_does_not_count(self):
+        # Editors can trim without re-exporting. The file then keeps earlier pictures that nobody sees.
+        source = self.tmp / "one_key.mp4"
+        ffmpeg("-f", "lavfi", "-i", "testsrc2=size=1080x1920:rate=10:duration=12", "-c:v", "mpeg4", "-q:v", "5",
+               "-g", "600", "-sc_threshold", "1000000000", source)
+        trimmed, cut = self.tmp / "trimmed.mp4", self.tmp / "trimmed_cut.mp4"
+        ffmpeg("-ss", "4", "-i", source, "-c", "copy", "-movflags", "+faststart", trimmed)
+        self.assertAlmostEqual(check_short.picture_length("ffprobe", trimmed, {"index": 0}), 8, delta=0.2)
+        cut.write_bytes(trimmed.read_bytes()[:int(trimmed.stat().st_size * 0.7)])
+        self.assert_output(self.check(cut, "--allow-silent"), 1, "shorts-qa-5-end.jpg", "RESULT: FAIL")
+
+    def test_normal_and_half_scanned_videos_are_never_called_held(self):
+        # When the scan stops at a limit, the last picture it saw is not the last one in the file.
+        for limit in ("180", "4"):
+            args = check_short.build_parser().parse_args(["x", "--max-duration", limit])
+            with mock.patch.object(check_short, "extract_frames", return_value=([], [])) as extract:
+                check_short.check(self.good, self.tmp / "unused", args)
+            self.assertIsNone(extract.call_args.args[-1], limit)
 
     def test_cut_off_needs_damage_and_a_missing_end(self):
         def stops(pictures_a_second, last, message):

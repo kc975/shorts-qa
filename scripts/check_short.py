@@ -125,7 +125,8 @@ def picture_length(ffprobe, video, stream):
             continue
         starts.append(start)
         ends.append(start + length)
-    return max(ends) - min(starts) if ends else 0
+    # Trimmed videos can hide earlier pictures before time 0. Viewers never see them, so don't count them.
+    return max(ends) - max(0, min(starts)) if ends else 0
 
 
 def main_video_stream(info):
