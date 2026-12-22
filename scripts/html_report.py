@@ -1,5 +1,6 @@
 """Build the shorts-qa HTML report. Everything is inside one file and nothing loads from the internet."""
 import base64
+import os
 from html import escape
 from urllib.parse import quote
 
@@ -145,7 +146,7 @@ def batch_page(report, link_name):
     for row in report["videos"]:
         name = escape(row["file"])
         if link_name and row["result"] != "ERROR":
-            name = f'<a href="{quote(row["file"])}/{link_name}">{name}</a>'
+            name = f'<a href="{quote(os.fsencode(row["file"]))}/{link_name}">{name}</a>'
         issues = "".join(f"<li>{badge(i['status'], True)} <strong>{escape(i['name'])}:</strong> "
                          f"{escape(i['detail'])}. {escape(i['fix'])}</li>" for i in row["issues"])
         text = escape(row["error"]) if row["error"] else f"<ul>{issues}</ul>" if issues else "No issues found."

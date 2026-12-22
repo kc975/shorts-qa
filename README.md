@@ -74,7 +74,7 @@ It lists what was fixed, what is still there and what got worse, along with chan
 
 ## What it checks
 
-- Size, shape and length
+- Size, shape and length. A 720x1280 video gets a WARN, not a FAIL, and sideways phone clips are read the right way up.
 - Black bars around the picture
 - Missing, nearly silent or possibly distorted sound
 - Silent gaps, with exact times
@@ -85,7 +85,7 @@ It lists what was fixed, what is still there and what got worse, along with chan
 - Python 3.9 or newer
 - [ffmpeg](https://ffmpeg.org/download.html), a free video tool (it includes `ffprobe`)
 
-Tested on macOS only so far.
+GitHub runs the automatic tests on Linux, and they are also run by hand on macOS. It has not been tried on Windows.
 
 ## Install
 

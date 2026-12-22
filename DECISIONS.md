@@ -66,3 +66,11 @@ One line each: what was chosen, and why.
 
 - **The CI badge uses the full GitHub address:** GitHub needs the account name to find the right badge.
 - **Simple Markdown templates, not web forms:** they are easier to read and change.
+
+## Real-world files
+
+- **A 9:16 video at another size gets a WARN if it is at least 720 pixels wide:** the shape is right, so it can be posted, but it may look soft. Below 720 it still fails.
+- **Larger sizes such as 2160x3840 also get a WARN:** apps usually show less, but nothing is broken.
+- **ffmpeg turns rotated clips upright, except for the older text-only `rotate` tag:** ffmpeg ignores that one, so the checker turns the picture itself. Some players ignore the tag too.
+- **A sound track with nothing in it counts as no sound track:** viewers hear the same thing.
+- **A cut-off video is a FAIL, not an ERROR:** the first part was still measured. It needs two signs: ffmpeg reports damage, and the picture stops over half a second early.

@@ -1,0 +1,233 @@
+"""Tests for awkward files: rotated clips, odd names, and damaged or wrong files."""
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+from unittest import mock
+from urllib.parse import unquote
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from helpers import CUTS, ROOT, CheckerCase  # noqa: E402
+
+sys.path.insert(0, str(ROOT / "scripts"))
+import check_short  # noqa: E402
+import html_report  # noqa: E402
+
+FRAMES = [f"shorts-qa-{i}-{name}.jpg" for i, name in enumerate(check_short.FRAME_NAMES, 1)]
+
+
+def ffmpeg(*arguments):
+    return subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-y", *map(str, arguments)],
+                          capture_output=True, check=True).stdout
+
+
+class RotationTests(CheckerCase):
+    """Phones often store a sideways picture plus a note that says how to turn it."""
+
+    LEFT, RIGHT = "w=240:h=ih", "x=iw-240:w=240:h=ih"
+    TOP, BOTTOM = "h=240:w=iw", "y=ih-240:w=iw:h=240"
+
+    def banded(self, name, size, red, blue):
+        """Make a clip with a red band that should end up on top, and a blue one at the bottom."""
+        return self.make(name, size, video=f"{CUTS},drawbox={red}:color=red:t=fill,drawbox={blue}:color=blue:t=fill")
+
+    def assert_upright(self, size=(1080, 1920)):
+        for frame in FRAMES:
+            path = self.tmp / "frames" / frame
+            # Shrinking to 3x9 dots leaves one dot for the middle of the top and one for the bottom.
+            dots = ffmpeg("-i", path, "-vf", "scale=3:9:flags=area,format=rgb24", "-f", "rawvideo", "-")
+            top, bottom = dots[3:6], dots[8 * 9 + 3:8 * 9 + 6]
+            self.assertTrue(top[0] > 180 and max(top[1:]) < 80, (frame, list(top)))
+            self.assertTrue(bottom[2] > 180 and max(bottom[:2]) < 80, (frame, list(bottom)))
+            info = json.loads(subprocess.run(
+                ["ffprobe", "-v", "error", "-show_streams", "-of", "json", str(path)],
+                capture_output=True, text=True, check=True).stdout)["streams"][0]
+            self.assertEqual((info["width"], info["height"]), size)
+            # A leftover turning note would make some viewers turn the picture twice.
+            self.assertEqual(check_short.rotation(info)[0], 0)
+
+    def test_rotated_phone_videos_pass_with_upright_pictures(self):
+        # ffmpeg counts these turns anticlockwise, so 90 moves the right edge to the top.
+        for turn, size, red, blue in ((90, "1920x1080", self.RIGHT, self.LEFT), (270, "1920x1080", self.LEFT, self.RIGHT),
+                                      (180, "1080x1920", self.BOTTOM, self.TOP)):
+            with self.subTest(turn=turn):
+                stored, turned = self.banded(f"stored{turn}.mp4", size, red, blue), self.tmp / f"turned{turn}.mp4"
+                ffmpeg("-display_rotation", turn, "-i", stored, "-c", "copy", turned)
+                data = self.assert_checks(turned, "PASS")
+                self.assertEqual(data["resolution"], {"width": 1080, "height": 1920})
+                self.assert_upright()
+
+    def test_old_text_only_rotate_tag(self):
+        # These tags count clockwise, so 90 moves the left edge to the top.
+        for turn, size, red, blue in ((90, "1920x1080", self.LEFT, self.RIGHT), (270, "1920x1080", self.RIGHT, self.LEFT),
+                                      (180, "1080x1920", self.BOTTOM, self.TOP)):
+            with self.subTest(turn=turn):
+                stored = self.banded(f"plain{turn}.mp4", size, red, blue)
+                tagged = self.tmp / f"tagged{turn}.mkv"
+                ffmpeg("-i", stored, "-c", "copy", "-metadata:s:v", f"rotate={turn}", tagged)
+                self.assert_checks(tagged, "PASS")
+                self.assert_upright()
+
+    def test_bars_are_measured_after_turning(self):
+        # Bars at the sides of the stored picture are at the top and bottom for the viewer.
+        stored = self.make("side_bars.mp4", "1920x1080", video=f"{CUTS},scale=608:1080,pad=1920:1080:-1:-1:black,setsar=1")
+        tagged = self.tmp / "side_bars.mkv"
+        ffmpeg("-i", stored, "-c", "copy", "-metadata:s:v", "rotate=90", tagged)
+        data = self.assert_checks(tagged, "FAIL", black_bars="FAIL")
+        self.assertEqual(data["black_bars"]["side"], "top and bottom")
+
+    def test_vertical_file_shown_sideways_fails(self):
+        turned = self.tmp / "lying.mp4"
+        ffmpeg("-display_rotation", "90", "-i", self.good, "-c", "copy", turned)
+        self.assert_checks(turned, "FAIL", resolution="FAIL", aspect_ratio="FAIL")
+
+    def test_odd_rotation_values_do_not_crash(self):
+        for value in ("sideways", "", None, "nan", "inf"):
+            self.assertEqual(check_short.rotation({"tags": {"rotate": value}}), (0, ""))
+        self.assertEqual(check_short.rotation({"side_data_list": [{"rotation": -90}], "tags": {"rotate": "90"}}),
+                         (270, ""))
+
+
+class FileNameTests(CheckerCase):
+    ODD = "it's a \"final\" clip 100%d \U0001f3ac \u00e9 #1 & <b>?.mp4"
+
+    def local(self, *arguments, env=None):
+        """Run the checker from inside the test folder, so names are given without a path."""
+        return subprocess.run([sys.executable, str(check_short.__file__), *arguments],
+                              cwd=self.tmp, capture_output=True, text=True, env=env, encoding="utf-8")
+
+    def test_spaces_quotes_and_emoji(self):
+        shutil.copy(self.good, self.tmp / self.ODD)
+        run = self.local(self.ODD, "--html")
+        self.assert_output(run, 0, f"shorts-qa report: {self.ODD}", "RESULT: PASS")
+        page = (self.tmp / "shorts-qa-frames" / "shorts-qa-report.html").read_text(encoding="utf-8")
+        self.assertIn("&lt;b&gt;", page)
+        self.assertNotIn("<b>", page)
+        self.assertEqual(page.count("data:image/jpeg;base64,/9j/"), 5)
+
+    def test_name_the_terminal_cannot_show(self):
+        shutil.copy(self.good, self.tmp / self.ODD)
+        run = self.local(self.ODD, env={**os.environ, "PYTHONIOENCODING": "ascii"})
+        self.assert_output(run, 0, "\\U0001f3ac", "RESULT: PASS")
+
+    def test_names_that_start_with_a_hyphen(self):
+        shutil.copy(self.good, self.tmp / "-clip.mp4")
+        self.assert_output(self.local("-clip.mp4", "--frames-dir", "one"), 0, "report: -clip.mp4", "RESULT: PASS")
+        self.assert_output(self.local("--diff", "-clip.mp4", "good.mp4"), 0, "RESULT (new video): PASS")
+        self.assert_output(self.local("-missing.mp4"), 2, "-missing.mp4")
+        (self.tmp / "-folder").mkdir()
+        shutil.copy(self.good, self.tmp / "-folder")
+        self.assert_output(self.local("--batch", "-folder"), 0, "RESULT: PASS")
+
+    def test_folder_report_links_work_for_odd_names(self):
+        folder = self.tmp / "odd folder"
+        folder.mkdir()
+        for name in (self.ODD, "-clip 50%.mp4"):
+            shutil.copy(self.good, folder / name)
+        self.assert_output(self.local("--batch", "odd folder", "--frames-dir", "out", "--html"), 0, "2 videos")
+        links = re.findall('href="([^"]+)"', (self.tmp / "out" / "shorts-qa-report.html").read_text(encoding="utf-8"))
+        self.assertEqual(len(links), 2)
+        for link in links:
+            self.assertTrue((self.tmp / "out" / unquote(link)).is_file(), link)
+
+    def test_pictures_folder_with_a_colon(self):
+        self.assert_output(self.local("good.mp4", "--frames-dir", "day:1/out"), 0, "RESULT: PASS")
+
+    def test_name_that_is_not_valid_text(self):
+        # Linux allows names like this. macOS does not, so no real file is made.
+        name = os.fsdecode(b"bad\xff.mp4")
+        row = {"rank": 1, "file": name, "result": "PASS", "issues": [], "error": None}
+        report = {"counts": dict.fromkeys(("PASS", "WARN", "FAIL", "ERROR"), 0), "videos": [row],
+                  "top_issues": [], "changed_settings": {}}
+        page = self.tmp / "bad-name.html"
+        check_short.save_page(page, html_report.batch_page(report, "r.html"))
+        self.assertIn('href="bad%FF.mp4/r.html"', page.read_text(encoding="utf-8"))
+
+
+class BadFileTests(CheckerCase):
+    def assert_cannot_check(self, name, *words):
+        self.assert_output(self.check(self.tmp / name), 2, "ERROR: ", "RESULT: COULD NOT CHECK", *words)
+        run = self.check(self.tmp / name, "--json")
+        self.assertEqual((run.returncode, json.loads(run.stdout)["result"]), (2, "ERROR"))
+
+    def test_empty_and_corrupt_files(self):
+        (self.tmp / "zero.mp4").touch()
+        self.assert_cannot_check("zero.mp4", "'zero.mp4' is empty (0 bytes)", "Export or download it again")
+        (self.tmp / "dummy.mp4").write_bytes(bytes(range(256)) * 80)
+        self.assert_cannot_check("dummy.mp4", "could not read 'dummy.mp4'", "export it again")
+        (self.tmp / "cut.mp4").write_bytes(self.good.read_bytes()[:60000])  # an export that never finished
+        self.assert_cannot_check("cut.mp4", "could not read 'cut.mp4'", "cut off")
+
+    def test_files_that_are_not_videos(self):
+        ffmpeg("-i", self.good, "-vn", "-c", "copy", self.tmp / "sound.m4a")
+        self.assert_cannot_check("sound.m4a", "no video in it")
+        for name in ("photo.png", "photo.jpg"):
+            ffmpeg("-i", self.good, "-frames:v", "1", "-update", "1", self.tmp / name)
+            self.assert_cannot_check(name, f"'{name}' is a picture, not a video")
+
+    def test_folder_or_impossible_name_instead_of_a_video(self):
+        (self.tmp / "clips").mkdir()
+        self.assert_cannot_check("clips", "'clips' is a folder", "Use --batch")
+        self.assert_cannot_check("x" * 300, "no file found")
+
+    def test_sound_track_with_nothing_in_it_counts_as_missing(self):
+        empty = self.tmp / "empty.mkv"
+        ffmpeg("-i", self.good, "-af", "atrim=start=99", "-c:v", "copy", empty)
+        self.assert_checks(empty, "FAIL", audio_track="FAIL", loudness="SKIP", dead_air="SKIP")
+
+    def test_downloads_that_stopped_early_fail(self):
+        for kind, flags in (("mp4", ("-movflags", "+faststart")), ("mkv", ())):
+            whole = self.tmp / f"whole.{kind}"
+            ffmpeg("-i", self.good, "-c", "copy", *flags, whole)
+            for share in (0.5, 0.9):
+                with self.subTest(kind=kind, share=share):
+                    part = self.tmp / f"part{share}.{kind}"
+                    part.write_bytes(whole.read_bytes()[:int(whole.stat().st_size * share)])
+                    self.assert_output(self.check(part), 1, "[FAIL] Duration: 8.", "its picture stops at",
+                                       "The file looks cut off")
+
+    def test_still_ending_in_a_healthy_file_is_not_called_cut_off(self):
+        # Screen recordings can hold one last picture for a while instead of repeating it.
+        short, held = self.tmp / "short.mp4", self.tmp / "held.mp4"
+        ffmpeg("-i", self.good, "-vf", "select='lt(t,6)'", "-fps_mode", "vfr", "-c:v", "mpeg4", "-q:v", "3", short)
+        ffmpeg("-i", short, "-c", "copy", "-bsf:v", r"setts=duration=if(gte(PTS*TB\,5.85)\,2.1/TB\,DURATION)", held)
+        report = json.loads(self.check(held, "--json").stdout)
+        duration = next(c for c in report["checks"] if c["id"] == "duration")
+        self.assertEqual(duration["status"], "PASS", duration)
+        self.assertEqual(duration["data"]["scanned_seconds"], 8, "the picture itself must last 8 seconds")
+
+    def test_cut_off_needs_damage_and_a_missing_end(self):
+        def stops(pictures_a_second, last, message):
+            times = [n / pictures_a_second for n in range(int(last * pictures_a_second) + 1)]
+            text = "".join(f"frame:0 pts:0 pts_time:{at}\nlavfi.scene_score=0.0\n" for at in times)
+            result = subprocess.CompletedProcess([], 0, stdout=text, stderr=message)
+            with mock.patch.object(check_short, "run", return_value=result):
+                return check_short.scan_picture("ffmpeg", "clip.mp4", {"index": 0}, 8, 4)[2]
+
+        self.assertEqual(stops(10, 7, "some damage"), 7)
+        self.assertIsNone(stops(10, 7, ""), "no damage was reported")
+        self.assertIsNone(stops(10, 7.9, "some damage"), "nothing is missing")
+        self.assertIsNone(stops(1, 7, "some damage"), "at 1 picture a second, the last one starts at 7s")
+
+    @unittest.skipIf(not hasattr(os, "geteuid") or os.geteuid() == 0, "an administrator can open every folder")
+    def test_folder_that_cannot_be_opened(self):
+        locked = self.tmp / "locked"
+        locked.mkdir()
+        locked.chmod(0)
+        self.addCleanup(locked.chmod, 0o700)
+        self.assert_output(self.check("--batch", locked), 2, "the folder 'locked' cannot be opened")
+
+    def test_bad_files_do_not_stop_a_folder_check(self):
+        folder = self.tmp / "mixed"
+        folder.mkdir()
+        shutil.copy(self.good, folder)
+        (folder / "zero.mp4").touch()
+        self.assert_output(self.check("--batch", folder), 2, "is empty (0 bytes)", "1 PASS", "1 ERROR")
+
+
+if __name__ == "__main__":
+    unittest.main()

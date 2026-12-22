@@ -1,7 +1,6 @@
 """Tests for the checks on a single video."""
 import json
 import os
-import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -39,19 +38,28 @@ class ShapeTests(CheckerCase):
     def test_landscape_fails(self):
         self.assert_checks(self.make("wide.mp4", "1920x1080"), "FAIL", resolution="FAIL", aspect_ratio="FAIL")
 
-    def test_small_vertical_video_fails_only_resolution(self):
-        self.assert_checks(self.make("small.mp4", "720x1280"), "FAIL", resolution="FAIL")
+    def test_vertical_video_in_another_size_only_warns(self):
+        small = self.make("small.mp4", "720x1280")
+        self.assert_checks(small, "WARN", resolution="WARN")
+        self.assert_output(self.check(small), 0, "[PASS] Aspect ratio", "720x1280 is 9:16 but lower than 1080x1920",
+                           "Fix: Set your editor's export size to 1080x1920")
+        large = self.make("large.mp4", "1440x2560", seconds=4)
+        self.assert_checks(large, "WARN", resolution="WARN")
+        self.assertIn("higher than 1080x1920", self.check(large).stdout)
+
+    def test_video_stretched_to_the_right_shape_warns(self):
+        video = self.make("squeezed.mp4", "1440x1920", video=f"{CUTS},setsar=3/4")
+        self.assert_checks(video, "WARN", resolution="WARN")
+        self.assertIn("stored as 1440x1920 and stretched to 9:16", self.check(video).stdout)
+
+    def test_tiny_vertical_video_fails_only_resolution(self):
+        self.assert_checks(self.make("tiny.mp4", "540x960"), "FAIL", resolution="FAIL")
+
+    def test_nearly_vertical_shape_still_fails(self):
+        self.assert_checks(self.make("portrait.mp4", "1080x1350"), "FAIL", resolution="FAIL", aspect_ratio="FAIL")
 
     def test_stretched_pixels_fail_only_aspect(self):
         self.assert_checks(self.make("stretched.mp4", video=f"{CUTS},setsar=2"), "FAIL", aspect_ratio="FAIL")
-
-    def test_sideways_phone_video_passes(self):
-        wide, turned = self.make("sideways.mp4", "1920x1080"), self.tmp / "turned.mp4"
-        made = subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-display_rotation", "90",
-                               "-i", str(wide), "-c", "copy", str(turned)])
-        if made.returncode:
-            self.skipTest("this ffmpeg is too old to make a rotated test video")
-        self.assert_checks(turned, "PASS")
 
     def test_duration_limits(self):
         self.assert_checks(self.good, "FAIL", "--max-duration", "7", duration="FAIL")

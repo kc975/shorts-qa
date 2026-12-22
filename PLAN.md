@@ -21,11 +21,18 @@
 - [x] Milestone 3: batch and before/after modes
 - [x] Milestone 4: skill evals, docs and CI
 
+## Real-world files
+
+- [x] Rotated phone clips, with upright pictures
+- [x] A WARN for 9:16 videos in other sizes
+- [x] Odd file names
+- [x] Clear errors for damaged, empty and wrong files
+
 ## Still open
 
 - [ ] Try it on real videos and adjust the limits if needed
 - [ ] Run the evals with a real agent
-- [ ] See the GitHub Actions file run for the first time (needs GitHub)
+- [x] See the GitHub Actions file run for the first time
 - [ ] Run `skills-ref validate` (not installed)
 - [ ] Human review, then update the "pending" line in the README
 - [ ] Decide whether to publish on GitHub

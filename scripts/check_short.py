@@ -14,6 +14,7 @@ Needs Python 3.9+ and ffmpeg (which includes ffprobe).
 import argparse
 import json
 import math
+import os
 import re
 import shutil
 import subprocess
@@ -25,6 +26,7 @@ import compare
 import html_report
 
 WIDTH, HEIGHT = 1080, 1920
+MIN_WIDTH = 720          # 9:16 videos at least this wide only get a WARN for their size
 ASPECT_TOLERANCE = 0.01  # 1 percent
 TIMEOUT_SECONDS = 600
 FRAME_NAMES = ("start", "25pct", "50pct", "75pct", "end")
@@ -41,6 +43,7 @@ SPECKS = 0.02           # a line can have this share of brighter dots and still 
 HELD_SHARE = 0.3        # how often a bar's edge must be seen in the same place
 EDGE_DEPTHS = (2, 8)    # how many lines inside the edge to look for picture
 EDGE_FILL = 0.8         # how much of those lines must show picture
+MISSING_END = 0.5       # damaged, and the picture stops this many seconds early = cut off
 BAR_FAIL_SHARE = 0.5    # bars in over half the frames = FAIL
 BAR_WARN_SHARE = 0.1    # bars in over a tenth of the frames = WARN
 CUT_SCORE = 0.2         # how different two frames must be to count as a cut (0 to 1)
@@ -95,11 +98,18 @@ def run(command, text=True):
 
 
 def probe(ffprobe, video):
+    if not video.stat().st_size:
+        raise CannotCheck(f"'{video.name}' is empty (0 bytes). Export or download it again.")
     result = run([ffprobe, "-v", "error", *LOCAL_ONLY, "-show_format", "-show_streams",
                   "-of", "json", "-i", str(video)])
     if result.returncode != 0:
-        raise CannotCheck(f"ffprobe could not read '{video.name}'. Is it a complete video file?")
-    return json.loads(result.stdout)
+        raise CannotCheck(f"ffprobe could not read '{video.name}'. It may be damaged, cut off or not a video. "
+                          "Try playing it, then export it again.")
+    info = json.loads(result.stdout)
+    kind = info.get("format", {}).get("format_name", "")
+    if kind == "image2" or kind.endswith("_pipe"):  # ffprobe's names for still pictures
+        raise CannotCheck(f"'{video.name}' is a picture, not a video.")
+    return info
 
 
 def main_video_stream(info):
@@ -108,7 +118,27 @@ def main_video_stream(info):
         is_cover = stream.get("disposition", {}).get("attached_pic")
         if stream.get("codec_type") == "video" and not is_cover:
             return stream
-    raise CannotCheck("the file has no video in it.")
+    raise CannotCheck("the file has no video in it. Check that you exported the picture as well as the sound.")
+
+
+def rotation(stream):
+    """Return (degrees, filter needed to turn the picture upright).
+
+    ffmpeg obeys the usual rotation data by itself. It ignores the older text-only 'rotate'
+    tag, so that one needs a filter.
+    """
+    def degrees(value):
+        try:
+            return round(float(value)) % 360
+        except (TypeError, ValueError, OverflowError):
+            return 0
+
+    for item in stream.get("side_data_list", []):
+        if "rotation" in item:
+            return degrees(item["rotation"]), ""
+    tags = {name.lower(): value for name, value in stream.get("tags", {}).items()}
+    turn = degrees(tags.get("rotate"))
+    return turn, {90: "transpose=clock,", 180: "hflip,vflip,", 270: "transpose=cclock,"}.get(turn, "")
 
 
 def displayed_size(stream):
@@ -129,10 +159,7 @@ def displayed_size(stream):
         pass
     aspect = width * pixel_shape / height
 
-    rotation = stream.get("tags", {}).get("rotate", 0)
-    for item in stream.get("side_data_list", []):
-        rotation = item.get("rotation", rotation)
-    if round(float(rotation)) % 180 == 90:
+    if rotation(stream)[0] % 180 == 90:
         width, height, aspect = height, width, 1 / aspect
     return width, height, aspect
 
@@ -155,7 +182,7 @@ def extract_frames(ffmpeg, video, stream, seconds, folder, zones):
         for at in options:
             run([ffmpeg, "-v", "error", "-nostdin", "-y", *LOCAL_ONLY,
                  "-ss", f"{at:.3f}", "-i", str(video), "-map", f"0:{stream['index']}",
-                 "-frames:v", "1", "-q:v", "3", "-update", "1", str(target)])
+                 "-vf", f"{rotation(stream)[1]}null", "-frames:v", "1", "-q:v", "3", "-update", "1", str(target)])
             if was_saved(target):
                 break
     if all(was_saved(target) for target in targets):
@@ -186,17 +213,18 @@ def make_sheet(ffmpeg, frames, sheet, zones):
 
 
 def scan_picture(ffmpeg, video, stream, seconds, max_static):
-    """Watch the whole picture once. Return cut times and frozen stretches."""
+    """Watch the whole picture once. Return cut times, frozen stretches, and where a cut-off file stops."""
     filters = ("setpts=PTS-STARTPTS,scale=270:480,format=yuv420p,"
                f"freezedetect=n={FREEZE_NOISE}:d={max_static},"
                "select='gte(scene,0)',metadata=print:file=-")
     result = run([ffmpeg, "-v", "error", "-nostdin", *LOCAL_ONLY, "-t", f"{seconds:.3f}",
                   "-i", str(video), "-map", f"0:{stream['index']}", "-vf", filters,
                   "-f", "null", "-"])
-    cuts, frozen, at = [], [], None
+    cuts, frozen, at, gap = [], [], None, 0
     for line in result.stdout.splitlines():
         if line.startswith("frame:"):
-            at = float(line.rsplit("pts_time:", 1)[1])
+            before, at = at, float(line.rsplit("pts_time:", 1)[1])
+            gap = at - before if before is not None else 0  # time between the last two pictures
             continue
         key, _, value = line.partition("=")
         name = key.rsplit(".", 1)[-1]
@@ -208,17 +236,22 @@ def scan_picture(ffmpeg, video, stream, seconds, max_static):
             frozen[-1][1] = float(value)
     if result.returncode != 0 or at is None:
         raise CannotCheck("ffmpeg could not scan the picture. The file may be damaged.")
-    return cuts, gaps(frozen, seconds)
+    # A held last frame can also end early, so only call it cut off if ffmpeg reported damage too.
+    stops = round(at, 2) if result.stderr.strip() and seconds - at > MISSING_END + gap else None
+    return cuts, gaps(frozen, seconds), stops
 
 
 def scan_sound(ffmpeg, video, stream, seconds, max_silence):
-    """Listen to the whole track once. Return (mean dB, peak dB, silent gaps)."""
+    """Listen to the whole track once. Return (mean dB, peak dB, silent gaps), or None if it is empty."""
     # Padding to the picture's length means a track that starts late or ends early counts as silence.
     filters = (f"volumedetect,aresample=async=1:first_pts=0,apad=whole_dur={seconds:.3f},"
                f"silencedetect=noise={SILENCE_DB}dB:d={max_silence}")
     result = run([ffmpeg, "-hide_banner", "-nostats", "-nostdin", *LOCAL_ONLY,
                   "-t", f"{seconds:.3f}", "-i", str(video), "-map", f"0:{stream['index']}",
                   "-af", filters, "-f", "null", "-"])
+    samples = re.findall(r"n_samples: (\d+)", result.stderr)  # ffmpeg can print an extra 0 while it sets up
+    if result.returncode == 0 and samples and not any(map(int, samples)):
+        return None  # a track with nothing in it is the same as no track
     mean = re.findall(r"mean_volume: (\S+) dB", result.stderr)
     peak = re.findall(r"max_volume: (\S+) dB", result.stderr)
     if result.returncode != 0 or not mean or not peak:
@@ -248,7 +281,7 @@ def sample_frames(ffmpeg, video, stream, seconds):
     width, height = SAMPLE_SIZE
     result = run([ffmpeg, "-v", "error", "-nostdin", *LOCAL_ONLY, "-t", f"{seconds:.3f}",
                   "-i", str(video), "-map", f"0:{stream['index']}",
-                  "-vf", f"setpts=PTS-STARTPTS,fps={rate:.4f},scale={width}:{height},format=rgb24",
+                  "-vf", f"{rotation(stream)[1]}setpts=PTS-STARTPTS,fps={rate:.4f},scale={width}:{height},format=rgb24",
                   "-f", "rawvideo", "-"], text=False)
     size = width * height * 3
     frames = [result.stdout[at:at + size] for at in range(0, len(result.stdout) - size + 1, size)]
@@ -338,6 +371,20 @@ def bars_result(frames, mode, min_bar):
     return "FAIL" if fails else "WARN", detail, worst
 
 
+def resolution_result(width, height, right_shape):
+    """Judge the size as a viewer sees it. The right shape at another size is only a WARN."""
+    data = {"width": width, "height": height}
+    if (width, height) == (WIDTH, HEIGHT):
+        return "PASS", f"{width}x{height} (need {WIDTH}x{HEIGHT})", data
+    if not right_shape or width < MIN_WIDTH:
+        return "FAIL", f"{width}x{height} (need {WIDTH}x{HEIGHT})", data
+    if abs(width / height / (WIDTH / HEIGHT) - 1) > ASPECT_TOLERANCE:
+        return "WARN", f"stored as {width}x{height} and stretched to 9:16 (need {WIDTH}x{HEIGHT})", data
+    note = "lower" if width * height < WIDTH * HEIGHT else "higher"
+    effect = "so it may look soft" if note == "lower" else "which is more than apps usually show"
+    return "WARN", f"{width}x{height} is 9:16 but {note} than {WIDTH}x{HEIGHT}, {effect}", data
+
+
 def pacing_result(cuts, seconds, max_static):
     average = seconds / (len(cuts) + 1)
     low, high = TARGET_SHOT
@@ -381,6 +428,10 @@ def fix_for(check_id, status, data):
         return "Look at the safe-zone sheet. If the black is on purpose, leave it. If not, zoom in to fill the screen."
     if check_id == "black_bars" and "certain" not in data:
         return "Export again. The picture is completely black."
+    if check_id == "duration" and data["picture_stops"] is not None:
+        return "The file looks cut off. Play it to the end, then export or download it again."
+    if check_id == "resolution" and status == "WARN":
+        return f"Set your editor's export size to {WIDTH}x{HEIGHT} if you can."
     if check_id == "loudness" and status == "FAIL":
         return "Turn the sound up, or check that the right audio track was exported."
     if check_id == "cut_pacing":
@@ -394,7 +445,7 @@ def fix_for(check_id, status, data):
         "loudness": "Lower the volume a little so the peaks stay under 0 dB.",
         "dead_air": "Trim the silent parts or fill them with sound.",
         "frozen_picture": "Add a cut, zoom or movement during the still parts.",
-        "key_frames": "Check the disk has free space and the video plays to the end.",
+        "key_frames": "The file may be cut off. Play it to the end and export it again. Also check for free disk space.",
     }[check_id]
 
 
@@ -413,7 +464,9 @@ def check(video, folder, args):
     tools = find_tools()
     ffmpeg = tools["ffmpeg"]
     video = Path(video)
-    if not video.is_file():
+    if os.path.isdir(video):
+        raise CannotCheck(f"'{video.resolve().name}' is a folder. Use --batch to check a folder.")
+    if not os.path.isfile(video):  # unlike Path.is_file, this copes with names that are too long
         raise CannotCheck(f"no file found named '{video.name}'.")
     video = video.resolve()
 
@@ -429,25 +482,26 @@ def check(video, folder, args):
 
     # A video over the limit already fails, so never scan further than the limit.
     scan_seconds = min(video_seconds, args.max_duration)
-    cuts, frozen = scan_picture(ffmpeg, video, stream, scan_seconds, args.max_static)
+    cuts, frozen, stops = scan_picture(ffmpeg, video, stream, scan_seconds, args.max_static)
     samples = None if args.bar_check == "off" else sample_frames(ffmpeg, video, stream, scan_seconds)
     audio = next((s for s in info["streams"] if s.get("codec_type") == "audio"), None)
     sound = scan_sound(ffmpeg, video, audio, scan_seconds, args.max_silence) if audio else None
     saved, failed = extract_frames(ffmpeg, video, stream, video_seconds, Path(folder),
                                    SAFE_ZONES[args.platform])
 
+    right_shape = abs(aspect / (WIDTH / HEIGHT) - 1) <= ASPECT_TOLERANCE
+
     def verdict(passed):
         return "PASS" if passed else "FAIL"
 
     results = [
-        ("resolution", "Resolution", verdict((width, height) == (WIDTH, HEIGHT)),
-         f"{width}x{height} (need {WIDTH}x{HEIGHT})", {"width": width, "height": height}),
-        ("aspect_ratio", "Aspect ratio",
-         verdict(abs(aspect / (WIDTH / HEIGHT) - 1) <= ASPECT_TOLERANCE),
+        ("resolution", "Resolution", *resolution_result(width, height, right_shape)),
+        ("aspect_ratio", "Aspect ratio", verdict(right_shape),
          f"{aspect:.4f} (need {WIDTH / HEIGHT:.4f}, which is 9:16)", {"ratio": round(aspect, 4)}),
-        ("duration", "Duration", verdict(args.min_duration <= seconds <= args.max_duration),
-         f"{seconds:.2f}s (allowed {args.min_duration:g}s to {args.max_duration:g}s)",
-         {"seconds": round(seconds, 2), "scanned_seconds": round(scan_seconds, 2)}),
+        ("duration", "Duration", verdict(args.min_duration <= seconds <= args.max_duration and stops is None),
+         f"{seconds:.2f}s (allowed {args.min_duration:g}s to {args.max_duration:g}s)"
+         + (f", but the file is damaged and its picture stops at {stops:.2f}s" if stops is not None else ""),
+         {"seconds": round(seconds, 2), "scanned_seconds": round(scan_seconds, 2), "picture_stops": stops}),
         ("black_bars", "Black bars", *bars_result(samples, args.bar_check, args.min_bar / 100)),
         *sound_results(sound, args),
         ("cut_pacing", "Cut pacing", *pacing_result(cuts, scan_seconds, args.max_static)),
@@ -501,9 +555,9 @@ def html_target(args, *inputs):
     if not args.html and not args.report_html:
         return None
     target = Path(args.report_html) if args.report_html else Path(args.frames_dir) / HTML_NAME
-    if target.suffix.lower() not in (".html", ".htm") or target.resolve() in [Path(i).resolve() for i in inputs]:
-        raise CannotCheck("--report-html needs a file name that ends in .html.")
     try:
+        if target.suffix.lower() not in (".html", ".htm") or target.resolve() in [Path(i).resolve() for i in inputs]:
+            raise CannotCheck("--report-html needs a file name that ends in .html.")
         target.parent.mkdir(parents=True, exist_ok=True)
         target.unlink(missing_ok=True)  # An old report must never be mistaken for a new one.
     except OSError as error:
@@ -563,7 +617,7 @@ def build_parser():
 
 def save_page(page, text):
     try:
-        page.write_text(text, encoding="utf-8")
+        page.write_text(text, encoding="utf-8", errors="xmlcharrefreplace")
     except OSError as error:
         raise CannotCheck(f"the HTML report cannot be saved ({error.strerror}).")
 
@@ -583,9 +637,12 @@ def single_page(report, folder):
 
 def run_batch(args):
     find_tools()
-    if not Path(args.batch).is_dir():
+    if not os.path.isdir(args.batch):
         raise CannotCheck(f"no folder found named '{Path(args.batch).name}'.")
-    videos = compare.find_videos(args.batch)
+    try:
+        videos = compare.find_videos(args.batch)
+    except OSError as error:
+        raise CannotCheck(f"the folder '{Path(args.batch).name}' cannot be opened ({error.strerror}).")
     if not videos:
         raise CannotCheck(f"no videos found directly inside '{Path(args.batch).resolve().name}'.")
     page = html_target(args, *videos)
@@ -620,9 +677,20 @@ def run_diff(args):
     return report, compare.print_diff, None
 
 
+def protect_names(words, parser):
+    """Turn a file called '-clip.mp4' into './-clip.mp4', so it is not mistaken for an option."""
+    options = {name for action in parser._actions for name in action.option_strings}
+    return [f"./{word}" if word.startswith("-") and word not in options and os.path.exists(word) else word
+            for word in words]
+
+
 def main():
+    for stream in (sys.stdout, sys.stderr):  # never crash on a name this terminal can't show
+        stream.reconfigure(errors="backslashreplace")
     parser = build_parser()
-    args = parser.parse_args()
+    args = parser.parse_args(protect_names(sys.argv[1:], parser))
+    # A full path stops ffmpeg from misreading a folder name such as "a:b" or "-out".
+    args.frames_dir = os.path.abspath(args.frames_dir)
     if sum(bool(mode) for mode in (args.video, args.batch, args.diff)) != 1:
         parser.error("give one video, or --batch FOLDER, or --diff OLD NEW")
     if args.diff and (args.html or args.report_html):

@@ -10,6 +10,7 @@ A portable Agent Skill that checks vertical short videos (1080x1920) with a loca
 - Report groups: `tests.test_html_report.PlatformTests` and `HtmlTests`. Shared helpers are in `tests/helpers.py`.
 - Folder and comparison groups: `tests.test_compare.BatchTests`, `DiffTests` and `ModeTests`.
 - Groups use separate temporary folders, so they can run at the same time.
+- Awkward file groups: `tests.test_real_files.RotationTests`, `FileNameTests` and `BadFileTests`.
 - Eval groups: `tests.test_run_evals.DryRunTests` and `RunnerTests` (they use a fake agent, never a real one).
 - Offline evals: `python3 scripts/run_evals.py --mode dry-run`
 - Validate the skill: `python3 scripts/validate_skill.py` (and `skills-ref validate .` only if already installed)
