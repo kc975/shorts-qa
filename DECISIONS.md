@@ -59,7 +59,7 @@ One line each: what was chosen, and why.
 - **No run seen means "not verified", which fails:** missing evidence should never look like success.
 - **Every skill file is fingerprinted, not only `check_short.py`:** an agent could cheat by editing any of them.
 - **Live agents run one at a time in temporary folders:** costs stay predictable, and the agent can't read this repo's notes.
-- **No real agent was run while building this:** it needs the internet and may cost money.
+- **No real agent was run while building this:** it needs the internet and may cost money. The first live run came later, on request. See `evals/README.md`.
 - **One `--diff` counts as one checker run in the evals:** it looks at two videos, but the skill treats it as one re-check.
 
 ## Open-source polish

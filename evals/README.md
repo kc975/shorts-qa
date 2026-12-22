@@ -24,12 +24,22 @@ This makes each video, confirms the checker agrees with the answer key, then act
 `--runner` takes the command that starts your agent. `{prompt}` is replaced with the task text. Try one scenario first:
 
 ```bash
-python3 scripts/run_evals.py --runner "claude -p {prompt}" --scenario letterboxed-clip
+python3 scripts/run_evals.py --scenario letterboxed-clip --runner "claude -p {prompt} --model sonnet --setting-sources project --strict-mcp-config --permission-mode acceptEdits --allowedTools Skill Read Write Edit 'Bash(python3 *)' 'Bash(ffmpeg *)' 'Bash(ffprobe *)' 'Bash(ls *)' 'Bash(cat *)'"
 ```
 
-For Codex, the command would be along the lines of `codex exec {prompt}`. **Neither has been tried yet.** The agent must be allowed to run Python and write files in its work folder without asking, so check your tool's permission settings first.
+This command skips your personal Claude settings and only allows the listed tools. To run all 6 scenarios, leave out `--scenario letterboxed-clip`.
+
+For Codex, the command would be along the lines of `codex exec {prompt}`, but that **has not been tried yet**. The agent must be allowed to run Python and write files in its work folder without asking.
 
 Each scenario runs in its own temporary folder, which is deleted afterwards. To keep the files and the agent's output, add `--workdir FOLDER` with an empty folder outside this repo. Inside the repo, the agent could also read this project's own notes.
+
+### Results so far
+
+| Date | Agent | Result |
+|---|---|---|
+| 2026-12-22 | Claude Code 2.1.353, Claude Sonnet 5.5 | 6 of 6 scenarios, one run |
+
+In `stubborn-failure` the agent stopped without retrying, so the retry limit has not really been put under pressure yet.
 
 ## How grading works
 
