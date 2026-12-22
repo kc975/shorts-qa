@@ -6,10 +6,19 @@ This is real checker output for a made-up test-pattern video.
 shorts-qa report: sample-pass.mp4
 [PASS] Resolution: 1080x1920 (need 1080x1920)
 [PASS] Aspect ratio: 0.5625 (need 0.5625, which is 9:16)
-[PASS] Duration: 20.00s (allowed 3s to 180s)
-[PASS] Audio track: audio track found (loudness not checked)
-[PASS] Key frames: 5 saved
+[PASS] Duration: 10.00s (allowed 3s to 180s)
+[PASS] Black bars: no steady black bars found
+[PASS] Audio track: found
+[PASS] Loudness: average -21.1 dB, peak -12.0 dB
+[PASS] Dead air: no silent gap of 0.8s or more
+[PASS] Cut pacing: about 2.0s per shot, 4 cuts found (target 1.5s to 3s)
+[PASS] Frozen picture: no still stretch of 4s or more
+[PASS] Key frames: 5 stills and 1 safe-zone sheet saved
 RESULT: PASS
 ```
 
-**What to do next:** open the five saved frames and go through the muted-storytelling checklist. A PASS means the file is technically fine. It does not mean the story works.
+This is the safe-zone sheet it saved. "COVERED TEXT" sits in the orange area, where an app's title and caption usually go, so a viewer might not be able to read it.
+
+![Five test-pattern frames with the commonly covered areas tinted](demo-contact-sheet.png)
+
+**What to do next:** look at the sheet and go through the muted-first checklist. The script marks the covered areas, but it can't tell whether text or faces are inside them. That is why this video still gets a PASS.

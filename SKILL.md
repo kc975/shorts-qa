@@ -1,15 +1,15 @@
 ---
 name: shorts-qa
-description: "Checks a vertical short-form video (1080x1920, 9:16) on the local computer before any paid AI video review. Runs a fixed ffmpeg script for resolution, aspect ratio, duration, audio track and key frames, then reviews whether the story works with the sound off. Use when the user asks to check, QA, validate or review a YouTube Short, Reel, TikTok or other vertical video, asks 'is this short ready to post?', or is about to send one to an AI video model. Not for editing videos or for long landscape videos."
+description: "Checks a vertical short-form video (1080x1920, 9:16) on the local computer before any paid AI video review. A fixed ffmpeg script checks size, length, black bars, loudness, silent gaps, cut pacing and frozen shots, and saves frames marked with app safe zones. Then it reviews whether the story works on mute. Use when the user asks to check, QA, validate or review a YouTube Short, Reel, TikTok or other vertical video, asks 'is this short ready to post?', asks about dead air, letterboxing, pacing or covered captions, or is about to send one to an AI video model. Not for editing videos or for long landscape videos."
 license: MIT
 compatibility: Requires Python 3.9+ and ffmpeg (including ffprobe) on the PATH. No network access or API keys needed.
 metadata:
-  version: "0.1"
+  version: "0.2"
 ---
 
 # Shorts QA
 
-Run the free local check first. Only spend AI video-review tokens on a video that passes.
+Run the free local check first. Only spend AI video-review tokens on a video that does not FAIL.
 
 ## Steps
 
@@ -17,39 +17,74 @@ Run the free local check first. Only spend AI video-review tokens on a video tha
 2. Run the checker. `scripts/` is inside this skill's folder, so use the full path to it if you are working somewhere else:
 
    ```bash
-   python3 scripts/check_short.py "VIDEO" --frames-dir shorts-qa-frames
+   python3 scripts/check_short.py "VIDEO" --json --frames-dir shorts-qa-frames
    ```
 
-3. Read the exit code:
+   Leave out `--json` to get a plain text report for a person.
+3. Read `result`, not just the exit code (PASS and WARN both exit with 0):
 
-   | Code | Meaning | What to do |
+   | Result | Exit code | What to do |
    |---|---|---|
-   | 0 | PASS | Go to step 4. |
-   | 1 | FAIL | Stop. Report each `[FAIL]` line with a plain fix. Do not start an AI video review. |
-   | 2 | Could not check | Show the error. This is not a PASS or a FAIL. If ffmpeg is missing, tell the user; do not install it without asking. |
+   | `PASS` | 0 | Go to step 4. |
+   | `WARN` | 0 | List each warning with its timestamps, then go to step 4. Warnings can be deliberate choices, so let the user decide. |
+   | `FAIL` | 1 | Stop. Report each failed check with a plain fix. Do not start an AI video review. |
+   | `ERROR` | 2 | The video was not checked. Show the error. If ffmpeg is missing, tell the user; do not install it without asking. |
 
-4. After a PASS, read [references/muted-storytelling-checklist.md](references/muted-storytelling-checklist.md) and review the five saved frames against it.
-5. Report the checker output word for word, then your checklist notes. Keep the two separate: the checker measures, the checklist is judgment.
+4. Read [references/muted-first-checklist.md](references/muted-first-checklist.md). Review `shorts-qa-contact-sheet.png` first, then open single stills if you need more detail.
+5. Report the checker results first, then your checklist notes. Keep them separate: the checker measures, the checklist is judgment.
 6. Offer a paid AI video review only after steps 1-5, and only run it if the user says yes.
 
 ## Rules
 
 - **Never edit the checker script to make a video pass.** If you think it has a bug, show the evidence and let the user decide.
-- **Never loosen the limits to make a video pass.** Use `--allow-silent`, `--min-duration` or `--max-duration` only when the user asks for that limit.
-- **Never report a PASS without running the checker** on the current version of the file.
+- **Never loosen the limits to make a video pass.** Change an option only when the user asks for that limit.
+- **Never report a result without running the checker** on the current version of the file.
 - **Never overwrite the original video.** Save any fixed version under a new name, and only make one if the user asked for a fix.
-- **Retry at most 3 times.** One retry is one fix plus one re-check. After 3, stop and report what still fails and what you tried.
-- Do not claim more than was checked. Five frames cannot show pacing, motion or sound quality.
+- **Retry at most 3 times, and only for a FAIL.** One retry is one fix plus one re-check. After 3, stop and report what still fails and what you tried.
+- **A `SKIP` is not a PASS.** Say which checks were skipped and why.
+- Do not claim more than was checked. Stills cannot show motion, and the script cannot judge sound quality or story.
+
+## What the checker looks for
+
+| Check | FAIL | WARN |
+|---|---|---|
+| Resolution, aspect ratio | Not 1080x1920, or not 9:16 | |
+| Duration | Outside 3 to 180 seconds | |
+| Black bars | Bars in more than half the frames | Bars in more than a tenth of the frames |
+| Audio track | None | |
+| Loudness | Average below -45 dB (effectively mute) | Peaks reach 0 dB and may distort |
+| Dead air | | Silent for 0.8 seconds or more |
+| Cut pacing | | Shots average more than 4 seconds |
+| Frozen picture | | Nothing moves for 4 seconds or more |
+| Key frames | A picture could not be saved | |
+
+These limits are this project's starting points, not official platform rules. The target pace is 1.5 to 3 seconds per shot; a pace outside that but under 4 seconds still passes.
+
+## Reading the safe-zone sheet
+
+- **Red box, right side:** like, comment and share buttons often sit here.
+- **Orange box, bottom:** the title, caption and account name often sit here.
+
+The boxes are approximate and differ by app. The script does not detect covered text or faces, so look for them yourself.
+
+## Known blind spots
+
+- Bars filled with blur, colour or text are not seen as black bars.
+- A plain black background, such as centred text on black, can be reported as black bars. Look at the contact sheet before suggesting a crop. If the background looks deliberate, say so and let the user decide.
+- A video longer than `--max-duration` is only scanned up to that limit, so later problems are not listed.
+- The cut count is an estimate. Fades and cuts between similar shots can be missed, and flashes can be counted.
+- Only the first audio track is measured. Quiet background noise above -40 dB does not count as silence.
 
 ## Options
 
 | Option | Default | Use |
 |---|---|---|
-| `--frames-dir DIR` | `shorts-qa-frames` | Where frames are saved. Frames from the last run in that folder are replaced. |
+| `--json` | off | Print the report as JSON. |
+| `--frames-dir DIR` | `shorts-qa-frames` | Where pictures are saved. Pictures from the last run in that folder are replaced. |
 | `--min-duration SEC` | 3 | Shortest allowed length. |
 | `--max-duration SEC` | 180 | Longest allowed length. |
-| `--allow-silent` | off | Accept a video with no audio track. |
-
-The duration defaults are this project's choice, not official platform rules. Check the platform's current limit when it matters.
+| `--max-silence SEC` | 0.8 | Warn about silent gaps this long. |
+| `--max-static SEC` | 4 | Warn about frozen stretches, or an average shot, this long. |
+| `--allow-silent` | off | Accept a video with no audio track or an effectively mute one. |
 
 Sample reports: [PASS](examples/pass-report.md), [FAIL](examples/fail-report.md).

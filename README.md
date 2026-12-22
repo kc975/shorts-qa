@@ -4,10 +4,47 @@ A small Agent Skill that checks vertical short videos on your own computer **bef
 
 An Agent Skill is a folder of instructions that an AI coding assistant can follow. This one does two things:
 
-1. **Runs a free local check.** A script looks at the video's size, shape, length and audio track, then saves five still pictures from it.
-2. **Reviews the story on mute.** If the check passes, your assistant uses those pictures to judge whether the video makes sense without sound.
+1. **Runs a free local check.** A script measures the video and saves pictures from it.
+2. **Reviews the story on mute.** If nothing fails, your assistant uses those pictures to judge whether the video makes sense without sound.
 
 The script uses no AI, internet or API keys, and it never changes your video.
+
+## What you get
+
+**A plain report.** This is real output from a made-up test video:
+
+```text
+shorts-qa report: sample-fail.mp4
+[PASS] Resolution: 1080x1920 (need 1080x1920)
+[PASS] Aspect ratio: 0.5625 (need 0.5625, which is 9:16)
+[PASS] Duration: 12.00s (allowed 3s to 180s)
+[FAIL] Black bars: top and bottom, covering 68% of the picture in 100% of frames
+[PASS] Audio track: found
+[PASS] Loudness: average -21.7 dB, peak -17.7 dB
+[WARN] Dead air: silent at 5.02s to 6.50s
+[WARN] Cut pacing: about 12.0s per shot, 0 cuts found (target 1.5s to 3s)
+[WARN] Frozen picture: nothing moves at 2.97s to 8.00s
+[PASS] Key frames: 5 stills and 1 safe-zone sheet saved
+RESULT: FAIL
+```
+
+- **FAIL** means fix it first.
+- **WARN** means take a look, because it might be on purpose.
+- **SKIP** means that check could not apply, such as loudness when there is no sound.
+
+**A safe-zone sheet.** This is also real output, made from test patterns:
+
+![Five test-pattern frames with the commonly covered areas tinted](examples/demo-contact-sheet.png)
+
+Red marks where like and share buttons often sit. Orange marks where the title and caption often sit. Keep important text and faces out of both.
+
+## What it checks
+
+- Size, shape and length
+- Black bars around the picture
+- Missing, nearly silent or possibly distorted sound
+- Silent gaps, with exact times
+- How often the picture cuts, and stretches where nothing moves
 
 ## What you need
 
@@ -42,7 +79,7 @@ Then ask your assistant: *"Is this short ready to post? my-video.mp4"*
 python3 scripts/check_short.py my-video.mp4
 ```
 
-It ends with `RESULT: PASS` or `RESULT: FAIL`. See a sample [PASS](examples/pass-report.md) and [FAIL](examples/fail-report.md). Add `--help` to see the options.
+It ends with `RESULT: PASS`, `WARN` or `FAIL`, and saves the pictures in a `shorts-qa-frames` folder. Add `--json` for output that other programs can read, or `--help` to see every option. See a full sample [PASS](examples/pass-report.md) and [FAIL](examples/fail-report.md).
 
 ## Test it
 
@@ -52,15 +89,23 @@ This makes tiny test videos, checks them, and deletes them:
 python3 -m unittest discover -s tests -v
 ```
 
+This checks that the skill folder follows the Agent Skills format:
+
+```bash
+python3 scripts/validate_skill.py
+```
+
 ## What it can't tell you
 
-- "Audio track found" means a track exists. It could still be silent.
-- The 3 to 180 second limit is this project's default, not an official platform rule.
+- All limits, and the red and orange areas, are this project's estimates, not official platform rules.
+- It marks the areas apps often cover, but it can't spot covered text or faces for you.
+- Bars filled with blur, colour or text are not detected, and the cut count is an estimate.
+- A plain black background can be mistaken for black bars, so check the safe-zone sheet if that FAIL looks wrong.
 - A PASS means the file is technically fine, not that people will like the video.
 
 ## AI-assisted
 
-Built with Claude Opus 5.6. **Human review: pending for v0.1.**
+Built with Claude Opus 5.6. **Human review: pending for v0.2.**
 
 ## License
 

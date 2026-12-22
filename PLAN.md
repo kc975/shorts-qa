@@ -1,12 +1,23 @@
-# v0.1 plan
+# Plan
 
-- [x] Set up the local repo and feature branch
-- [x] Write the checker script
-- [x] Write tests that make their own videos
-- [x] Write `SKILL.md` and the muted-storytelling checklist
-- [x] Add PASS and FAIL examples from real checker output
-- [x] Write the README, license and `.gitignore`
-- [x] Run the full tests and a privacy scan
+## v0.1
+
+- [x] Checker, tests, skill instructions, checklist, examples, README and license
+
+## v0.2
+
+- [x] Check for black bars, dead air, loudness, cut pacing and frozen shots
+- [x] Make the safe-zone sheet
+- [x] Add `--json` and the WARN status
+- [x] Add the skill validator
+- [x] Add tests for every new check
+- [x] Add the GitHub Actions file
+- [x] Update the skill, checklist, README, examples and demo picture
+
+## Still open
+
+- [ ] Try it on real videos and adjust the limits if needed
+- [ ] See the GitHub Actions file run for the first time (needs GitHub)
 - [ ] Run `skills-ref validate` (not installed)
 - [ ] Human review, then update the "pending" line in the README
 - [ ] Decide whether to publish on GitHub

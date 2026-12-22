@@ -5,13 +5,16 @@ A portable Agent Skill that checks vertical short videos (1080x1920) with a loca
 ## Commands
 - Check a video: `python3 scripts/check_short.py VIDEO`
 - Full test suite: `python3 -m unittest discover -s tests -v`
-- One test: `python3 -m unittest tests.test_check_short.CheckerTests.test_duration_limits`
-- Validate the skill, only if already installed: `skills-ref validate .`
+- One group: `python3 -m unittest tests.test_check_short.SoundTests` (also `ReportTests`, `ShapeTests`, `BarTests`, `MovementTests`)
+- Groups use separate temporary folders, so they can run at the same time.
+- Validate the skill: `python3 scripts/validate_skill.py` (and `skills-ref validate .` only if already installed)
 
 ## Facts
-- `SKILL.md` is what assistants read. `scripts/check_short.py` is the only script that ships.
+- `SKILL.md` is what assistants read. `scripts/check_short.py` checks videos. `scripts/validate_skill.py` checks this folder.
 - Python 3.9+ standard library only. ffmpeg and ffprobe must be on the PATH.
-- Exit codes: 0 = PASS, 1 = FAIL, 2 = could not check.
+- Checker exit codes: 0 = PASS or WARN, 1 = FAIL, 2 = could not check.
+- The limits and safe zones at the top of the checker are estimates, not platform rules.
+- `.github/workflows/ci.yml` runs the validator and tests on GitHub.
 - Milestones are in `PLAN.md`, choices in `DECISIONS.md`, stuck items in `BLOCKERS.md`.
 
 ## Rules
@@ -22,5 +25,6 @@ A portable Agent Skill that checks vertical short videos (1080x1920) with a loca
 - No personal names, usernames, home-folder paths, keys or private video details in any file or commit.
 - Use only portable `SKILL.md` header fields: `name`, `description`, `license`, `compatibility`, `metadata`, `allowed-tools`.
 - After 3 failed attempts at a step, log it in `BLOCKERS.md` and move on.
-- Keep it tiny: no dashboard and no extra scripts.
+- Keep it tiny: no dashboard, no add-ons and no scripts beyond these two.
+- Tests make their own videos. Never commit a video.
 - Explain things in plain English and keep updates short.

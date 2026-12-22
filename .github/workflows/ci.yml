@@ -1,0 +1,30 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: shorts-qa
+    steps:
+      # The folder must be called shorts-qa to match the skill name, even in a renamed copy.
+      - uses: actions/checkout@v5
+        with:
+          path: shorts-qa
+          persist-credentials: false
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Show versions
+        run: python3 --version && ffmpeg -version | head -n 1
+      - name: Validate the skill
+        run: python3 scripts/validate_skill.py
+      - name: Run all tests
+        run: python3 -m unittest discover -s tests -v

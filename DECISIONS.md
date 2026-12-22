@@ -13,3 +13,21 @@ One line each: what was chosen, and why.
 - **Neutral Git name and email, for this repo only:** commits would otherwise contain a real name and email.
 - **README says human review is "pending":** nobody has reviewed it yet, so claiming otherwise would be false.
 - **No hook to block `git push`:** it was not requested as a file, and v0.1 stays tiny; `CLAUDE.md` says how to add real blocking.
+
+## v0.2
+
+- **WARN exits with 0, like PASS:** a warning may be a creative choice, so it should not block anything on its own.
+- **Bars, mute sound and missing sound FAIL; gaps, distortion, pacing and still shots WARN:** the first group is almost always a mistake, the second may be deliberate.
+- **A bar must sit on two opposite sides and hold still:** this reduces false alarms from dark scenes, but a plain black background can still be flagged.
+- **Silence means quieter than -40 dB:** real recordings have faint room noise, so waiting for perfect silence would miss gaps.
+- **Audio that ends early counts as dead air:** the viewer hears silence either way.
+- **A cut needs a score of 0.2 or more:** at 0.3, test cuts inside black bars were missed.
+- **"Few cuts" and "nothing moves" are separate checks:** one long moving shot is not a frozen picture.
+- **Pace outside 1.5 to 3 seconds still passes, up to 4 seconds:** the target is a guide, so only clearly slow videos get a warning.
+- **`--allow-silent` also covers a nearly mute track:** both mean the silence is on purpose.
+- **Checks that can't run say SKIP:** they should never look like a PASS.
+- **Safe zones are approximate:** platform layouts were not looked up (no network), and they differ by app.
+- **Coloured boxes with no labels:** some ffmpeg versions can't draw text, so the README explains the colours.
+- **The demo video's maker is not in the repo:** it was a one-off, and v0.2 stays small.
+- **The validator accepts simple headers only:** Python has no built-in YAML reader, and add-ons are not allowed.
+- **Tests are split into groups:** they can run side by side, which is faster.
