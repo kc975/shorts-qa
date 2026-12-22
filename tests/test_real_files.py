@@ -134,8 +134,28 @@ class FileNameTests(CheckerCase):
         for link in links:
             self.assertTrue((self.tmp / "out" / unquote(link)).is_file(), link)
 
-    def test_pictures_folder_with_a_colon(self):
-        self.assert_output(self.local("good.mp4", "--frames-dir", "day:1/out"), 0, "RESULT: PASS")
+    def test_awkward_pictures_folders(self):
+        # ffmpeg can read these as a web address, numbered pictures or an option.
+        for folder in ("day:1/out", "100%d done", "50%03d", "./-out"):
+            with self.subTest(folder=folder):
+                self.assert_output(self.local("good.mp4", "--frames-dir", folder, "--html"), 0, "RESULT: PASS")
+                page = (self.tmp / folder / "shorts-qa-report.html").read_text(encoding="utf-8")
+                self.assertEqual(page.count("data:image/jpeg;base64,/9j/"), 5)
+
+    def test_ffmpeg_never_sees_the_pictures_folder_name(self):
+        # Versions of ffmpeg differ in which names they misread, so check what they are given.
+        real, seen = check_short.run, []
+
+        def spy(command, **options):
+            seen.extend(command[1:])
+            return real(command, **options)
+
+        args = check_short.build_parser().parse_args(["x"])
+        folder = self.tmp / "secret%d"
+        with mock.patch.object(check_short, "run", spy):
+            check_short.check(self.good, folder, args)
+            self.assertEqual(len(check_short.small_stills("ffmpeg", folder)), 5)
+        self.assertFalse([word for word in seen if "secret" in word])
 
     def test_name_that_is_not_valid_text(self):
         # Linux allows names like this. macOS does not, so no real file is made.
@@ -199,6 +219,8 @@ class BadFileTests(CheckerCase):
         duration = next(c for c in report["checks"] if c["id"] == "duration")
         self.assertEqual(duration["status"], "PASS", duration)
         self.assertEqual(duration["data"]["scanned_seconds"], 8, "the picture itself must last 8 seconds")
+        frames = next(c for c in report["checks"] if c["id"] == "key_frames")
+        self.assertEqual(frames["status"], "PASS", frames)
 
     def test_cut_off_needs_damage_and_a_missing_end(self):
         def stops(pictures_a_second, last, message):
@@ -206,7 +228,7 @@ class BadFileTests(CheckerCase):
             text = "".join(f"frame:0 pts:0 pts_time:{at}\nlavfi.scene_score=0.0\n" for at in times)
             result = subprocess.CompletedProcess([], 0, stdout=text, stderr=message)
             with mock.patch.object(check_short, "run", return_value=result):
-                return check_short.scan_picture("ffmpeg", "clip.mp4", {"index": 0}, 8, 4)[2]
+                return check_short.scan_picture("ffmpeg", "clip.mp4", {"index": 0}, 8, 4)[3]
 
         self.assertEqual(stops(10, 7, "some damage"), 7)
         self.assertIsNone(stops(10, 7, ""), "no damage was reported")

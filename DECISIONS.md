@@ -74,3 +74,5 @@ One line each: what was chosen, and why.
 - **ffmpeg turns rotated clips upright, except for the older text-only `rotate` tag:** ffmpeg ignores that one, so the checker turns the picture itself. Some players ignore the tag too.
 - **A sound track with nothing in it counts as no sound track:** viewers hear the same thing.
 - **A cut-off video is a FAIL, not an ERROR:** the first part was still measured. It needs two signs: ffmpeg reports damage, and the picture stops over half a second early.
+- **ffmpeg runs inside the pictures folder and only sees plain file names:** ffmpeg 8 reads a folder name like `100%d` as "numbered pictures". ffmpeg 9 does not, so only the Linux test on GitHub showed it.
+- **A video that holds its last picture uses that picture for its late stills:** there is no newer picture to save.
