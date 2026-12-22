@@ -134,8 +134,39 @@ class FileNameTests(CheckerCase):
         for link in links:
             self.assertTrue((self.tmp / "out" / unquote(link)).is_file(), link)
 
-    def test_pictures_folder_with_a_colon(self):
-        self.assert_output(self.local("good.mp4", "--frames-dir", "day:1/out"), 0, "RESULT: PASS")
+    def test_awkward_pictures_folders(self):
+        # ffmpeg can read these as a web address, numbered pictures or an option.
+        for folder in ("day:1/out", "100%d done", "50%03d", "./-out"):
+            with self.subTest(folder=folder):
+                self.assert_output(self.local("good.mp4", "--frames-dir", folder, "--html"), 0, "RESULT: PASS")
+                page = (self.tmp / folder / "shorts-qa-report.html").read_text(encoding="utf-8")
+                self.assertEqual(page.count("data:image/jpeg;base64,/9j/"), 5)
+
+    def test_empty_pictures_folder_name_means_the_current_folder(self):
+        self.assert_output(self.local("good.mp4", "--frames-dir", "", "--html"), 0, "RESULT: PASS")
+
+    def test_ffmpeg_found_through_a_relative_folder(self):
+        tools = self.tmp / "tools"
+        tools.mkdir()
+        for name in ("ffmpeg", "ffprobe"):
+            (tools / name).symlink_to(shutil.which(name))
+        run = self.local("good.mp4", "--frames-dir", "elsewhere", env={**os.environ, "PATH": "tools"})
+        self.assert_output(run, 0, "RESULT: PASS")
+
+    def test_ffmpeg_never_sees_the_pictures_folder_name(self):
+        # Versions of ffmpeg differ in which names they misread, so check what they are given.
+        real, seen = check_short.run, []
+
+        def spy(command, **options):
+            seen.extend(command[1:])
+            return real(command, **options)
+
+        args = check_short.build_parser().parse_args(["x"])
+        folder = self.tmp / "secret%d"
+        with mock.patch.object(check_short, "run", spy):
+            check_short.check(self.good, folder, args)
+            self.assertEqual(len(check_short.small_stills("ffmpeg", folder)), 5)
+        self.assertFalse([word for word in seen if "secret" in word])
 
     def test_name_that_is_not_valid_text(self):
         # Linux allows names like this. macOS does not, so no real file is made.
@@ -199,6 +230,51 @@ class BadFileTests(CheckerCase):
         duration = next(c for c in report["checks"] if c["id"] == "duration")
         self.assertEqual(duration["status"], "PASS", duration)
         self.assertEqual(duration["data"]["scanned_seconds"], 8, "the picture itself must last 8 seconds")
+        frames = next(c for c in report["checks"] if c["id"] == "key_frames")
+        self.assertEqual(frames["status"], "PASS", frames)
+
+    def test_quietly_cut_off_file_is_not_mistaken_for_a_held_ending(self):
+        # Cut exactly between two pictures, so ffmpeg has no damage to report.
+        whole, cut = self.tmp / "quiet.mp4", self.tmp / "quiet_cut.mp4"
+        ffmpeg("-i", self.good, "-an", "-c", "copy", "-movflags", "+faststart", whole)
+        places = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "packet=pos", "-of", "csv=p=0", str(whole)],
+                                capture_output=True, text=True, check=True).stdout.split()
+        cut.write_bytes(whole.read_bytes()[:int(places[44].strip(","))])  # 44 of 80 pictures are left
+        for limit in ("180", "4"):  # the second one stops scanning before the missing part
+            with self.subTest(limit=limit):
+                self.assert_output(self.check(cut, "--allow-silent", "--max-duration", limit), 1,
+                                   "[FAIL] Key frames: could not save", "shorts-qa-5-end.jpg")
+
+    def test_held_picture_never_replaces_an_earlier_one(self):
+        real = check_short.run
+
+        def broken_start(command, **options):
+            return None if "0.000" in command else real(command, **options)
+
+        with mock.patch.object(check_short, "run", broken_start):
+            saved, failed = check_short.extract_frames(
+                "ffmpeg", self.good, {"index": 0}, 8, self.tmp / "early", check_short.SAFE_ZONES["shorts"], 6)
+        self.assertEqual(failed, ["shorts-qa-1-start.jpg", check_short.SHEET_NAME])
+        self.assertEqual(len(saved), 4)
+
+    def test_hidden_footage_in_a_trimmed_video_does_not_count(self):
+        # Editors can trim without re-exporting. The file then keeps earlier pictures that nobody sees.
+        source = self.tmp / "one_key.mp4"
+        ffmpeg("-f", "lavfi", "-i", "testsrc2=size=1080x1920:rate=10:duration=12", "-c:v", "mpeg4", "-q:v", "5",
+               "-g", "600", "-sc_threshold", "1000000000", source)
+        trimmed, cut = self.tmp / "trimmed.mp4", self.tmp / "trimmed_cut.mp4"
+        ffmpeg("-ss", "4", "-i", source, "-c", "copy", "-movflags", "+faststart", trimmed)
+        self.assertAlmostEqual(check_short.picture_length("ffprobe", trimmed, {"index": 0}), 8, delta=0.2)
+        cut.write_bytes(trimmed.read_bytes()[:int(trimmed.stat().st_size * 0.7)])
+        self.assert_output(self.check(cut, "--allow-silent"), 1, "shorts-qa-5-end.jpg", "RESULT: FAIL")
+
+    def test_normal_and_half_scanned_videos_are_never_called_held(self):
+        # When the scan stops at a limit, the last picture it saw is not the last one in the file.
+        for limit in ("180", "4"):
+            args = check_short.build_parser().parse_args(["x", "--max-duration", limit])
+            with mock.patch.object(check_short, "extract_frames", return_value=([], [])) as extract:
+                check_short.check(self.good, self.tmp / "unused", args)
+            self.assertIsNone(extract.call_args.args[-1], limit)
 
     def test_cut_off_needs_damage_and_a_missing_end(self):
         def stops(pictures_a_second, last, message):
@@ -206,7 +282,7 @@ class BadFileTests(CheckerCase):
             text = "".join(f"frame:0 pts:0 pts_time:{at}\nlavfi.scene_score=0.0\n" for at in times)
             result = subprocess.CompletedProcess([], 0, stdout=text, stderr=message)
             with mock.patch.object(check_short, "run", return_value=result):
-                return check_short.scan_picture("ffmpeg", "clip.mp4", {"index": 0}, 8, 4)[2]
+                return check_short.scan_picture("ffmpeg", "clip.mp4", {"index": 0}, 8, 4)[3]
 
         self.assertEqual(stops(10, 7, "some damage"), 7)
         self.assertIsNone(stops(10, 7, ""), "no damage was reported")
