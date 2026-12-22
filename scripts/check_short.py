@@ -4,6 +4,7 @@
 Usage: python3 check_short.py VIDEO [--json] [--frames-dir DIR] [--allow-silent]
            [--min-duration SEC] [--max-duration SEC] [--max-silence SEC] [--max-static SEC]
            [--bar-check auto|strict|off] [--min-bar PERCENT]
+           [--platform shorts|reels|tiktok] [--html] [--report-html FILE.html]
 
 Exit codes: 0 = PASS or WARN, 1 = FAIL, 2 = could not check.
 Needs Python 3.9+ and ffmpeg (which includes ffprobe).
@@ -18,11 +19,14 @@ import sys
 from collections import Counter
 from pathlib import Path
 
+import html_report
+
 WIDTH, HEIGHT = 1080, 1920
 ASPECT_TOLERANCE = 0.01  # 1 percent
 TIMEOUT_SECONDS = 600
 FRAME_NAMES = ("start", "25pct", "50pct", "75pct", "end")
 SHEET_NAME = "shorts-qa-contact-sheet.png"
+HTML_NAME = "shorts-qa-report.html"
 
 # Limits below are this project's starting points, not platform rules.
 SAMPLE_SIZE = (270, 480)  # small copies are enough to judge bars
@@ -43,8 +47,14 @@ SILENCE_DB = -40        # quieter than this counts as silence
 MUTE_DB = -45           # a track with a lower average is effectively mute
 CLIP_DB = -0.05         # peaks at (or rounding to) 0 dB may be distorted
 
-# Areas app buttons and captions often cover: x, y, width, height as shares of the picture.
-SAFE_ZONES = (("red", 0.84, 0.40, 0.16, 0.35), ("orange", 0.0, 0.75, 1.0, 0.25))
+# Areas each app often covers: x, y, width, height as shares of the picture.
+# ESTIMATES, not checked against the apps. Layouts change and differ by phone.
+SAFE_ZONES = {
+    "shorts": {"buttons": (0.84, 0.40, 0.16, 0.40), "caption": (0.0, 0.80, 1.0, 0.20), "top": (0.0, 0.0, 1.0, 0.07)},
+    "reels": {"buttons": (0.86, 0.48, 0.14, 0.32), "caption": (0.0, 0.78, 1.0, 0.22), "top": (0.0, 0.0, 1.0, 0.10)},
+    "tiktok": {"buttons": (0.86, 0.38, 0.14, 0.40), "caption": (0.0, 0.76, 1.0, 0.24), "top": (0.0, 0.0, 1.0, 0.08)},
+}
+ZONE_COLORS = {"buttons": "red", "caption": "orange", "top": "dodgerblue"}
 LIMIT_OPTIONS = ("min_duration", "max_duration", "max_silence", "max_static", "allow_silent",
                  "bar_check", "min_bar")
 # Only read local files, even if the input is a playlist that points online.
@@ -124,13 +134,13 @@ def displayed_size(stream):
     return width, height, aspect
 
 
-def extract_frames(ffmpeg, video, stream, seconds, folder):
+def extract_frames(ffmpeg, video, stream, seconds, folder, zones):
     """Save five stills plus the safe-zone sheet. Return (saved names, failed names)."""
     targets = [folder / f"shorts-qa-{i}-{name}.jpg" for i, name in enumerate(FRAME_NAMES, 1)]
     sheet = folder / SHEET_NAME
     try:
         folder.mkdir(parents=True, exist_ok=True)
-        for target in [*targets, sheet]:  # Old pictures must never be mistaken for new ones.
+        for target in [*targets, sheet, folder / HTML_NAME]:  # Old pictures must never be mistaken for new ones.
             target.unlink(missing_ok=True)
     except OSError as error:
         raise CannotCheck(f"the frames folder cannot be used ({error.strerror}).")
@@ -146,7 +156,7 @@ def extract_frames(ffmpeg, video, stream, seconds, folder):
             if was_saved(target):
                 break
     if all(was_saved(target) for target in targets):
-        make_sheet(ffmpeg, targets, sheet)
+        make_sheet(ffmpeg, targets, sheet, zones)
     names = {True: [], False: []}
     for target in [*targets, sheet]:
         names[was_saved(target)].append(target.name)
@@ -158,10 +168,10 @@ def was_saved(path):
     return path.is_file() and path.stat().st_size > 0
 
 
-def make_sheet(ffmpeg, frames, sheet):
+def make_sheet(ffmpeg, frames, sheet, zones):
     """Put the frames side by side with the commonly covered areas tinted."""
-    boxes = ",".join(f"drawbox=x=iw*{x}:y=ih*{y}:w=iw*{w}:h=ih*{h}:color={color}@{alpha}:t={edge}"
-                     for color, x, y, w, h in SAFE_ZONES for alpha, edge in ((0.3, "fill"), (1, 3)))
+    boxes = ",".join(f"drawbox=x=iw*{x}:y=ih*{y}:w=iw*{w}:h=ih*{h}:color={ZONE_COLORS[name]}@{alpha}:t={edge}"
+                     for name, (x, y, w, h) in zones.items() for alpha, edge in ((0.3, "fill"), (1, 3)))
     chains = [f"[{i}:v]scale=360:640:force_original_aspect_ratio=decrease,"
               f"pad=360:640:-1:-1:gray,setsar=1,format=rgb24,{boxes},pad=372:652:6:6:white[f{i}]"
               for i in range(len(frames))]
@@ -360,15 +370,46 @@ def sound_results(sound, args):
     return results
 
 
-def check(args):
-    """Return the report as a dictionary."""
+def fix_for(check_id, status, data):
+    """Return one plain next step for a FAIL or WARN, or None."""
+    if status not in ("FAIL", "WARN"):
+        return None
+    if check_id == "black_bars" and not data.get("certain", True):
+        return "Look at the safe-zone sheet. If the black is on purpose, leave it. If not, zoom in to fill the screen."
+    if check_id == "black_bars" and "certain" not in data:
+        return "Export again. The picture is completely black."
+    if check_id == "loudness" and status == "FAIL":
+        return "Turn the sound up, or check that the right audio track was exported."
+    if check_id == "cut_pacing":
+        return "Cut away sooner or add movement. If one long shot is on purpose, leave it."
+    return {
+        "resolution": f"Export at {WIDTH}x{HEIGHT}.",
+        "aspect_ratio": "Export in a 9:16 vertical shape with square pixels.",
+        "duration": "Trim or extend the video to fit the allowed length.",
+        "black_bars": "Zoom or crop the picture until it fills the whole screen.",
+        "audio_track": "Add an audio track and export again.",
+        "loudness": "Lower the volume a little so the peaks stay under 0 dB.",
+        "dead_air": "Trim the silent parts or fill them with sound.",
+        "frozen_picture": "Add a cut, zoom or movement during the still parts.",
+        "key_frames": "Check the disk has free space and the video plays to the end.",
+    }[check_id]
+
+
+def find_tools():
+    """Return the paths of ffmpeg and ffprobe."""
     tools = {name: shutil.which(name) for name in ("ffmpeg", "ffprobe")}
     missing = [name for name, path in tools.items() if not path]
     if missing:
         raise CannotCheck(f"{' and '.join(missing)} not found. Install ffmpeg "
                           "(https://ffmpeg.org/download.html), then run this again.")
+    return tools
+
+
+def check(video, folder, args):
+    """Check one video, save its pictures in `folder`, and return the report as a dictionary."""
+    tools = find_tools()
     ffmpeg = tools["ffmpeg"]
-    video = Path(args.video)
+    video = Path(video)
     if not video.is_file():
         raise CannotCheck(f"no file found named '{video.name}'.")
     video = video.resolve()
@@ -389,7 +430,8 @@ def check(args):
     samples = None if args.bar_check == "off" else sample_frames(ffmpeg, video, stream, scan_seconds)
     audio = next((s for s in info["streams"] if s.get("codec_type") == "audio"), None)
     sound = scan_sound(ffmpeg, video, audio, scan_seconds, args.max_silence) if audio else None
-    saved, failed = extract_frames(ffmpeg, video, stream, video_seconds, Path(args.frames_dir))
+    saved, failed = extract_frames(ffmpeg, video, stream, video_seconds, Path(folder),
+                                   SAFE_ZONES[args.platform])
 
     def verdict(passed):
         return "PASS" if passed else "FAIL"
@@ -402,7 +444,7 @@ def check(args):
          f"{aspect:.4f} (need {WIDTH / HEIGHT:.4f}, which is 9:16)", {"ratio": round(aspect, 4)}),
         ("duration", "Duration", verdict(args.min_duration <= seconds <= args.max_duration),
          f"{seconds:.2f}s (allowed {args.min_duration:g}s to {args.max_duration:g}s)",
-         {"seconds": round(seconds, 2)}),
+         {"seconds": round(seconds, 2), "scanned_seconds": round(scan_seconds, 2)}),
         ("black_bars", "Black bars", *bars_result(samples, args.bar_check, args.min_bar / 100)),
         *sound_results(sound, args),
         ("cut_pacing", "Cut pacing", *pacing_result(cuts, scan_seconds, args.max_static)),
@@ -413,18 +455,23 @@ def check(args):
          "could not save " + ", ".join(failed) if failed
          else f"{len(FRAME_NAMES)} stills and 1 safe-zone sheet saved", {"files": saved}),
     ]
+    checks = []
+    for check_id, name, status, detail, data in results:
+        checks.append({"id": check_id, "name": name, "status": status, "detail": detail,
+                       "fix": fix_for(check_id, status, data), "data": data})
     statuses = [status for _, _, status, _, _ in results]
     return {
         "file": video.name,
+        "platform": args.platform,
         "changed_settings": changed_settings(args),
         "result": next((s for s in ("FAIL", "WARN") if s in statuses), "PASS"),
-        "checks": [dict(zip(("id", "name", "status", "detail", "data"), row)) for row in results],
+        "checks": checks,
     }
 
 
 def changed_settings(args):
     """List every limit that is not the default, so a loosened check is never hidden."""
-    normal = vars(build_parser().parse_args([args.video]))
+    normal = vars(build_parser().parse_args(["video"]))
     return {name: value for name, value in vars(args).items()
             if name in LIMIT_OPTIONS and value != normal[name]}
 
@@ -437,7 +484,36 @@ def print_report(report):
             for name, value in report["changed_settings"].items()))
     for item in report["checks"]:
         print(f"[{item['status']}] {item['name']}: {item['detail']}")
+        if item["fix"]:
+            print(f"       Fix: {item['fix']}")
     print(f"RESULT: {report['result']}")
+
+
+def html_target(args, *inputs):
+    """Return where the HTML report goes, or None. Clears any old report there."""
+    if not args.html and not args.report_html:
+        return None
+    target = Path(args.report_html) if args.report_html else Path(args.frames_dir) / HTML_NAME
+    if target.suffix.lower() not in (".html", ".htm") or target.resolve() in [Path(i).resolve() for i in inputs]:
+        raise CannotCheck("--report-html needs a file name that ends in .html.")
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.unlink(missing_ok=True)  # An old report must never be mistaken for a new one.
+    except OSError as error:
+        raise CannotCheck(f"the HTML report cannot be saved ({error.strerror}).")
+    return target
+
+
+def small_stills(ffmpeg, folder):
+    """Return small JPEG copies of the saved stills, for the HTML report."""
+    stills = []
+    for number_, name in enumerate(FRAME_NAMES, 1):
+        source = Path(folder) / f"shorts-qa-{number_}-{name}.jpg"
+        if was_saved(source):
+            result = run([ffmpeg, "-v", "error", "-nostdin", "-i", str(source), "-vf", "scale=360:-2",
+                          "-q:v", "4", "-f", "mjpeg", "-"], text=False)
+            stills.append((name.replace("pct", "%"), result.stdout))
+    return stills
 
 
 def positive(text):
@@ -460,6 +536,11 @@ def build_parser():
                         help="warn about silent gaps this long (default: %(default)s)")
     parser.add_argument("--max-static", type=positive, default=4.0, metavar="SEC",
                         help="warn if the picture freezes, or shots average, this long (default: %(default)s)")
+    parser.add_argument("--platform", choices=sorted(SAFE_ZONES), default="shorts",
+                        help="which app's estimated safe zones to draw (default: %(default)s)")
+    parser.add_argument("--html", action="store_true",
+                        help=f"also save {HTML_NAME} in the frames folder")
+    parser.add_argument("--report-html", metavar="FILE.html", help="save the HTML report here instead")
     parser.add_argument("--allow-silent", action="store_true",
                         help="accept a video with no audio track or an effectively mute one")
     parser.add_argument("--bar-check", choices=("auto", "strict", "off"), default="auto",
@@ -477,7 +558,12 @@ def main():
     if args.min_duration > args.max_duration:
         parser.error("--min-duration cannot be larger than --max-duration")
     try:
-        report = check(args)
+        page = html_target(args, args.video)
+        report = check(args.video, args.frames_dir, args)
+        if page:
+            stills = small_stills(find_tools()["ffmpeg"], args.frames_dir)
+            page.write_text(html_report.video_page(report, stills, SAFE_ZONES[args.platform], ZONE_COLORS),
+                            encoding="utf-8")
     except CannotCheck as problem:
         if args.json:
             print(json.dumps({"file": Path(args.video).name, "result": "ERROR", "error": str(problem)}))
@@ -489,6 +575,8 @@ def main():
         print(json.dumps(report, indent=2))
     else:
         print_report(report)
+        if page:
+            print(f"HTML report saved: {page.name}")
     return 1 if report["result"] == "FAIL" else 0
 
 

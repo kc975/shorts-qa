@@ -1,69 +1,13 @@
-"""Tests for the checker. They make tiny test videos, then delete them.
-
-Each group uses its own temporary folder, so groups can run at the same time.
-"""
+"""Tests for the checks on a single video."""
 import json
 import os
-import shutil
 import subprocess
 import sys
-import tempfile
 import unittest
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-SCRIPT = ROOT / "scripts" / "check_short.py"
-TMP_PARENT = ROOT / "tests" / "tmp"
-CUTS = "negate=enable='lt(mod(t,4),2)'"  # flips the colours every 2 seconds, like a hard cut
-
-
-class CheckerCase(unittest.TestCase):
-    """Shared helpers. It holds no tests itself."""
-
-    @classmethod
-    def setUpClass(cls):
-        TMP_PARENT.mkdir(exist_ok=True)
-        cls.tmp = Path(tempfile.mkdtemp(dir=TMP_PARENT))
-        cls.addClassCleanup(shutil.rmtree, cls.tmp, ignore_errors=True)
-        cls.good = cls.make("good.mp4")
-
-    @classmethod
-    def make(cls, name, size="1080x1920", seconds=8, video=CUTS, sound="anull", picture=None):
-        """Make a clip. sound=None leaves out the audio track."""
-        path = cls.tmp / name
-        picture = picture or f"testsrc2=size={size}:rate=10:duration={seconds}"
-        command = ["ffmpeg", "-v", "error", "-nostdin", "-y", "-f", "lavfi", "-i", picture]
-        if sound:
-            command += ["-f", "lavfi", "-i", f"sine=duration={seconds}", "-af", sound, "-c:a", "aac"]
-        subprocess.run([*command, "-vf", video, "-c:v", "mpeg4", "-q:v", "3", str(path)], check=True)
-        return path
-
-    def check(self, video, *flags, env=None):
-        return subprocess.run([sys.executable, str(SCRIPT), str(video), "--frames-dir", str(self.tmp / "frames"), *flags],
-                              capture_output=True, text=True, env=env)
-
-    def assert_output(self, result, code, *lines):
-        output = result.stdout + result.stderr
-        self.assertEqual(result.returncode, code, output)
-        for line in lines:
-            self.assertIn(line, output)
-        self.assertNotIn("Traceback", output)
-        self.assertNotIn(str(ROOT), output)  # Reports must not leak folder paths.
-
-    def assert_checks(self, video, result, *flags, **expected):
-        """Run in JSON mode. Every check not named in `expected` must be PASS."""
-        run = self.check(video, "--json", *flags)
-        self.assert_output(run, 1 if result == "FAIL" else 0)
-        report = json.loads(run.stdout)
-        found = {c["id"]: c["status"] for c in report["checks"] if c["status"] != "PASS"}
-        self.assertEqual(found, expected, run.stdout)
-        self.assertEqual(report["result"], result)
-        return {c["id"]: c["data"] for c in report["checks"]}
-
-    def assert_near(self, actual, expected, delta=0.25):
-        self.assertEqual(len(actual), len(expected), actual)
-        for got, wanted in zip(actual, expected):
-            self.assertAlmostEqual(got, wanted, delta=delta)
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from helpers import CUTS, CheckerCase  # noqa: E402
 
 
 class ReportTests(CheckerCase):
@@ -144,14 +88,10 @@ class BarTests(CheckerCase):
 
 
 class DarkSceneTests(CheckerCase):
-    def bars_status(self, video, *flags):
-        report = json.loads(self.check(video, "--json", *flags).stdout)
-        return {c["id"]: c["status"] for c in report["checks"]}["black_bars"], report
-
     def test_dark_footage_with_real_bars_still_fails(self):
         video = self.make("dim_letter.mp4", video=(
             f"{CUTS},eq=brightness=-0.35:contrast=0.6,scale=1080:608,pad=1080:1920:-1:-1:black,setsar=1"))
-        self.assertEqual(self.bars_status(video)[0], "FAIL")
+        self.assertEqual(self.black_bars(video)[0], "FAIL")
 
     def test_centred_text_on_black_only_warns(self):
         for name, letters in (("narrow", range(240, 800, 80)), ("wide", range(40, 1000, 80))):
@@ -160,10 +100,10 @@ class DarkSceneTests(CheckerCase):
                      for y, w, h in ((900, 14, 100), (900, 60, 14), (943, 60, 14), (986, 60, 14))]
             video = self.make(f"text_{name}.mp4", picture="color=black:size=1080x1920:rate=10:duration=8",
                               video=",".join(boxes))
-            status, report = self.bars_status(video)
+            status, report = self.black_bars(video)
             self.assertEqual(status, "WARN", report)
             self.assertIn("black background", json.dumps(report))
-        self.assertEqual(self.bars_status(video, "--bar-check", "strict")[0], "FAIL")
+        self.assertEqual(self.black_bars(video, "--bar-check", "strict")[0], "FAIL")
 
     def test_centred_picture_on_black_only_warns(self):
         video = self.make("card.mp4", video=f"{CUTS},scale=720:720,pad=1080:1920:-1:-1:black,setsar=1")
@@ -180,7 +120,7 @@ class DarkSceneTests(CheckerCase):
         for name, light in scenes.items():
             video = self.make(f"{name}.mp4", picture=small,
                               video=f"geq=lum='{light}':cb=128:cr=128,scale=1080:1920,setsar=1")
-            status, report = self.bars_status(video)
+            status, report = self.black_bars(video)
             self.assertIn(status, ("PASS", "WARN"), (name, report))
 
 

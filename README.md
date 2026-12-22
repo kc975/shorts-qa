@@ -19,11 +19,15 @@ shorts-qa report: sample-fail.mp4
 [PASS] Aspect ratio: 0.5625 (need 0.5625, which is 9:16)
 [PASS] Duration: 12.00s (allowed 3s to 180s)
 [FAIL] Black bars: top and bottom, covering 68% of the picture in 100% of frames
+       Fix: Zoom or crop the picture until it fills the whole screen.
 [PASS] Audio track: found
 [PASS] Loudness: average -21.7 dB, peak -17.7 dB
 [WARN] Dead air: silent at 5.02s to 6.50s
+       Fix: Trim the silent parts or fill them with sound.
 [WARN] Cut pacing: about 12.0s per shot, 0 cuts found (target 1.5s to 3s)
+       Fix: Cut away sooner or add movement. If one long shot is on purpose, leave it.
 [WARN] Frozen picture: nothing moves at 2.97s to 8.00s
+       Fix: Add a cut, zoom or movement during the still parts.
 [PASS] Key frames: 5 stills and 1 safe-zone sheet saved
 RESULT: FAIL
 ```
@@ -32,11 +36,23 @@ RESULT: FAIL
 - **WARN** means take a look, because it might be on purpose.
 - **SKIP** means that check could not apply, such as loudness when there is no sound.
 
-**A safe-zone sheet.** This is also real output, made from test patterns:
+**A web page report** (add `--html`). It has a fix list, a timeline of cuts, silence and frozen parts, and frames with boxes you can switch on and off:
 
-![Five test-pattern frames with the commonly covered areas tinted](examples/demo-contact-sheet.png)
+![The HTML report for a made-up test video](examples/demo-report.png)
 
-Red marks where like and share buttons often sit. Orange marks where the title and caption often sit. Keep important text and faces out of both.
+GitHub shows web pages as code, so to try the [demo report](examples/demo-report.html), download it and open it in a browser. It is one file and loads nothing from the internet.
+
+**A safe-zone sheet.** Five frames in one picture, handy for an AI assistant to look at: [see the demo](examples/demo-contact-sheet.png).
+
+In both, red marks like and share buttons, orange marks the title and caption, and blue marks the tabs at the top. Keep important text and faces out of all three.
+
+## Choose your app
+
+```bash
+python3 scripts/check_short.py my-video.mp4 --platform tiktok --html
+```
+
+`--platform` can be `shorts` (the default), `reels` or `tiktok`. It only moves the boxes; the checks stay the same. **The box positions are estimates.** They have not been compared with the real apps, which also change their layouts.
 
 ## What it checks
 
@@ -97,7 +113,7 @@ python3 scripts/validate_skill.py
 
 ## What it can't tell you
 
-- All limits, and the red and orange areas, are this project's estimates, not official platform rules.
+- All limits, and the coloured areas, are this project's estimates, not official platform rules.
 - It marks the areas apps often cover, but it can't spot covered text or faces for you.
 - Bars filled with blur, colour or text are not detected, and the cut count is an estimate.
 - It can't always tell black bars from a dark scene. When it isn't sure, it gives a WARN and says so instead of a FAIL.

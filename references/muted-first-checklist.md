@@ -14,8 +14,7 @@ Answer each line **yes**, **no** or **can't tell from stills**. For every "no", 
 - [ ] The subject is large enough to follow on a phone.
 
 ## Text and safe zone (use the contact sheet)
-- [ ] No important text or face is inside the red or orange box.
-- [ ] Nothing important touches the very top edge, where apps often put tabs or search.
+- [ ] No important text or face is inside a red, orange or blue box.
 - [ ] Text stands out from the background and can be read at a glance.
 - [ ] Important speech or sounds also appear as text or a visible action.
 

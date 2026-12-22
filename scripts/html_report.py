@@ -1,0 +1,137 @@
+"""Build the shorts-qa HTML report. Everything is inside one file and nothing loads from the internet."""
+import base64
+from html import escape
+
+STYLE = """
+:root{color-scheme:light dark;--bg:#f6f6f4;--card:#fff;--ink:#1c1d1f;--soft:#5f636b;--line:#dddeda;
+--pass:#1a7f42;--warn:#9a5b00;--fail:#c02626;--skip:#5f636b;--shot:#cfd6e4;--shot2:#aebad0}
+@media(prefers-color-scheme:dark){:root{--bg:#141517;--card:#1e2023;--ink:#ecedee;--soft:#a3a7ae;--line:#34373c;
+--pass:#4cc27a;--warn:#f0a93a;--fail:#ff7070;--skip:#a3a7ae;--shot:#3d4659;--shot2:#566380}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:1080px;margin:0 auto;padding:32px 20px 64px}
+h1{font-size:24px;margin:0;overflow-wrap:anywhere}h2{font-size:18px;margin:36px 0 12px}
+.top{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}
+.badge{font-weight:700;border:2px solid;border-radius:6px;padding:1px 10px;white-space:nowrap}
+.small{font-size:13px;padding:0 7px;border-width:1px}
+.PASS{color:var(--pass)}.WARN{color:var(--warn)}.FAIL{color:var(--fail)}.SKIP,.ERROR{color:var(--skip)}
+.soft{color:var(--soft)}p{margin:8px 0}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;background:var(--card)}
+th,td{text-align:left;vertical-align:top;padding:9px 12px;border-bottom:1px solid var(--line)}
+th{font-size:13px;color:var(--soft)}td{overflow-wrap:anywhere}td.nowrap{white-space:nowrap}
+ol.fixes{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px 16px 14px 40px;margin:0}
+.fixes li{margin:6px 0}
+.stills{display:grid;grid-template-columns:repeat(5,minmax(120px,1fr));gap:12px;overflow-x:auto}
+figure{margin:0}figcaption{font-size:13px;color:var(--soft);margin-top:4px}
+.still{position:relative}.still img{display:block;width:100%}
+.zone{position:absolute;border:2px solid;display:none}
+#zones:checked~.stills .zone{display:block}
+.key{display:inline-block;width:12px;height:12px;border:2px solid;margin:0 5px 0 14px;vertical-align:-1px}
+.track{display:grid;grid-template-columns:110px 1fr;gap:10px;align-items:center;margin:8px 0;font-size:14px}
+.bar{position:relative;height:26px;background:var(--card);border:1px solid var(--line)}
+.bar span{position:absolute;top:0;bottom:0;min-width:2px}
+.shot{background:var(--shot)}.shot:nth-child(even){background:var(--shot2)}
+.silent{background:var(--fail)}.frozen{background:var(--warn)}
+.unscanned{background:repeating-linear-gradient(45deg,var(--line) 0 5px,transparent 5px 10px)}
+.ends{display:flex;justify-content:space-between;font-size:13px;color:var(--soft)}
+@media(max-width:600px){.track{grid-template-columns:1fr;gap:3px}}
+"""
+PLATFORM_NAMES = {"shorts": "YouTube Shorts", "reels": "Instagram Reels", "tiktok": "TikTok"}
+ZONE_LABELS = {"buttons": "like and share buttons", "caption": "title and caption", "top": "tabs and search"}
+
+
+def page(title, body):
+    # The security line below makes browsers refuse to load anything from outside this file.
+    return ("<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">"
+            "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src data:; "
+            "style-src 'unsafe-inline'\">"
+            "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
+            f"<title>{escape(title)}</title><style>{STYLE}</style></head>"
+            f"<body><main>\n{body}\n</main></body></html>\n")
+
+
+def badge(status, small=False):
+    return f'<span class="badge {"small " if small else ""}{status}">{status}</span>'
+
+
+def settings_line(report):
+    changed = report["changed_settings"]
+    if not changed:
+        return ""
+    text = ", ".join(f"{name.replace('_', '-')} = {'on' if value is True else value}"
+                     for name, value in changed.items())
+    return f"<p><strong>Changed settings:</strong> {escape(text)}</p>"
+
+
+def block(kind, start, end, total, label):
+    left, width = 100 * start / total, 100 * (end - start) / total
+    return (f'<span class="{kind}" style="left:{left:.2f}%;width:{width:.2f}%" '
+            f'title="{escape(label)}"></span>')
+
+
+def timeline(report):
+    data = {item["id"]: item["data"] for item in report["checks"]}
+    status = {item["id"]: item["status"] for item in report["checks"]}
+    scanned = data["duration"]["scanned_seconds"]
+    total = max(data["duration"]["seconds"], scanned)
+    rest = block("unscanned", scanned, total, total, "not scanned") if total - scanned > 0.1 else ""
+    edges = [0, *data["cut_pacing"]["cuts"], scanned]
+    shots = "".join(block("shot", a, b, total, f"shot, {a:.2f}s to {b:.2f}s") for a, b in zip(edges, edges[1:]))
+
+    def row(name, kind, pairs, check_id):
+        if status[check_id] == "SKIP":
+            return f'<div class="track"><div>{name}</div><div class="soft">not measured</div></div>'
+        marks = "".join(block(kind, a, b, total, f"{a:.2f}s to {b:.2f}s") for a, b in pairs)
+        return f'<div class="track"><div>{name}</div><div class="bar">{marks}{rest}</div></div>'
+
+    notes = [f"<li>{label}: {a:.2f}s to {b:.2f}s</li>" for label, pairs in
+             (("Silent", data["dead_air"].get("gaps", [])), ("Frozen", data["frozen_picture"]["stretches"]))
+             for a, b in pairs]
+    return ("<h2>Timeline</h2>"
+            f'<div class="track"><div>Shots</div><div class="bar">{shots}{rest}</div></div>'
+            + row("Silent", "silent", data["dead_air"].get("gaps", []), "dead_air")
+            + row("Frozen", "frozen", data["frozen_picture"]["stretches"], "frozen_picture")
+            + f'<div class="track"><div></div><div class="ends"><span>0s</span><span>{total:.2f}s</span></div></div>'
+            + (f"<ul>{''.join(notes)}</ul>" if notes else "")
+            + '<p class="soft">Each colour change in the top row is an estimated cut.'
+            + (" The striped part was past the length limit, so it was not scanned." if rest else "") + "</p>")
+
+
+def stills_section(report, stills, zones, colors):
+    if not stills:
+        return "<h2>Frames</h2><p>No frames could be saved.</p>"
+    boxes = "".join(
+        f'<div class="zone" style="left:{x:.0%};top:{y:.0%};width:{w:.0%};height:{h:.0%};border-color:{colors[name]};'
+        f'background:color-mix(in srgb,{colors[name]} 30%,transparent)"></div>'
+        for name, (x, y, w, h) in zones.items())
+    keys = "".join(f'<span class="key" style="border-color:{colors[name]}"></span>{ZONE_LABELS[name]}'
+                   for name in zones)
+    figures = "".join(
+        f'<figure><div class="still"><img alt="Frame at {escape(name)}" '
+        f'src="data:image/jpeg;base64,{base64.b64encode(image).decode()}">{boxes}</div>'
+        f"<figcaption>{escape(name)}</figcaption></figure>" for name, image in stills)
+    return ('<h2>Frames and safe zones</h2><input type="checkbox" id="zones" checked>'
+            f' <label for="zones">Show areas that {PLATFORM_NAMES[report["platform"]]} may cover</label>{keys}'
+            '<p class="soft">Look for text or faces inside the boxes. Their positions are estimates.</p>'
+            f'<div class="stills">{figures}</div>')
+
+
+def video_page(report, stills, zones, colors):
+    checks = {item["id"]: item for item in report["checks"]}
+    size, sound = checks["resolution"]["data"], checks["loudness"]["data"]
+    facts = [f"{size['width']}x{size['height']}", f"{checks['duration']['data']['seconds']:.2f}s",
+             f"average sound {sound['mean_db']:.1f} dB" if sound else "no sound measured",
+             f"safe zones for {PLATFORM_NAMES[report['platform']]}"]
+    todo = sorted((i for i in report["checks"] if i["fix"]), key=lambda i: i["status"] != "FAIL")
+    fixes = "".join(f"<li>{badge(i['status'], True)} <strong>{escape(i['name'])}:</strong> {escape(i['fix'])}</li>"
+                    for i in todo)
+    rows = "".join(f"<tr><td class=\"nowrap\">{badge(i['status'], True)}</td><td>{escape(i['name'])}</td>"
+                   f"<td>{escape(i['detail'])}</td></tr>" for i in report["checks"])
+    return page(f"shorts-qa: {report['file']}", "\n".join([
+        f"<div class=\"top\">{badge(report['result'])}<h1>{escape(report['file'])}</h1></div>",
+        f"<p class=\"soft\">{escape(' · '.join(facts))}</p>", settings_line(report),
+        "<h2>What to fix</h2>", f'<ol class="fixes">{fixes}</ol>' if fixes else "<p>Nothing to fix.</p>",
+        timeline(report), stills_section(report, stills, zones, colors),
+        "<h2>All checks</h2>",
+        f'<div class="scroll"><table><tr><th>Status</th><th>Check</th><th>Result</th></tr>{rows}</table></div>',
+        '<p class="soft">Made by shorts-qa on this computer. Limits are project defaults, not platform rules.</p>']))

@@ -39,3 +39,10 @@ One line each: what was chosen, and why.
 - **Black on all four sides is a WARN:** a small video inside a frame and a picture placed on black look the same to a script.
 - **`--bar-check strict` keeps the old, tougher behaviour:** useful for people who never use black backgrounds.
 - **Reports list every changed limit:** otherwise switching a check off would be an invisible way to pass.
+- **Safe zones differ by app but are labelled estimates:** they were not looked up (no network) or measured, so no source is claimed.
+- **`--platform` only moves the boxes:** length limits and other checks stay the same, so results are easy to compare.
+- **A blue zone was added at the top:** apps often put tabs or search there.
+- **`--html` is a plain switch and `--report-html` takes the file name:** otherwise `--html video.mp4` could swallow the video's name.
+- **The web page has no JavaScript:** a checkbox and hover labels are enough, and the page blocks all outside loading.
+- **Page building lives in `scripts/html_report.py`:** it keeps the checker readable.
+- **Each FAIL or WARN carries one `fix` line in the data:** the terminal, JSON and web page can never disagree.

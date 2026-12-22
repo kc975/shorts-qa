@@ -8,17 +8,17 @@ shorts-qa report: sample-fail.mp4
 [PASS] Aspect ratio: 0.5625 (need 0.5625, which is 9:16)
 [PASS] Duration: 12.00s (allowed 3s to 180s)
 [FAIL] Black bars: top and bottom, covering 68% of the picture in 100% of frames
+       Fix: Zoom or crop the picture until it fills the whole screen.
 [PASS] Audio track: found
 [PASS] Loudness: average -21.7 dB, peak -17.7 dB
 [WARN] Dead air: silent at 5.02s to 6.50s
+       Fix: Trim the silent parts or fill them with sound.
 [WARN] Cut pacing: about 12.0s per shot, 0 cuts found (target 1.5s to 3s)
+       Fix: Cut away sooner or add movement. If one long shot is on purpose, leave it.
 [WARN] Frozen picture: nothing moves at 2.97s to 8.00s
+       Fix: Add a cut, zoom or movement during the still parts.
 [PASS] Key frames: 5 stills and 1 safe-zone sheet saved
 RESULT: FAIL
 ```
 
-**What to do next:** don't pay for an AI video review yet.
-
-1. **Must fix:** zoom or crop the picture until it fills the whole screen, with no black bars.
-2. **Worth a look:** fill or trim the silent gap from 5.02s to 6.50s, and add movement or a cut between 2.97s and 8.00s.
-3. Run the checker again on the new version.
+**What to do next:** don't pay for an AI video review yet. Fix the FAIL first, look at each WARN, then run the checker again on the new version.

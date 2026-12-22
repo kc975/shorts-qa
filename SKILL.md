@@ -64,8 +64,9 @@ These limits are this project's starting points, not official platform rules. Th
 
 - **Red box, right side:** like, comment and share buttons often sit here.
 - **Orange box, bottom:** the title, caption and account name often sit here.
+- **Blue box, top:** tabs and search often sit here.
 
-The boxes are approximate and differ by app. The script does not detect covered text or faces, so look for them yourself.
+Pass `--platform shorts`, `reels` or `tiktok` to match where the video will be posted. If the user did not say, use the default (`shorts`) and mention it. The box positions are estimates. The script does not detect covered text or faces, so look for them yourself.
 
 ## Known blind spots
 
@@ -81,6 +82,9 @@ The boxes are approximate and differ by app. The script does not detect covered 
 | Option | Default | Use |
 |---|---|---|
 | `--json` | off | Print the report as JSON. |
+| `--platform NAME` | `shorts` | Which app's estimated safe zones to draw: `shorts`, `reels` or `tiktok`. |
+| `--html` | off | Also save `shorts-qa-report.html`, a one-file web page for a person to open. |
+| `--report-html FILE.html` | off | Save that page somewhere else. |
 | `--frames-dir DIR` | `shorts-qa-frames` | Where pictures are saved. Pictures from the last run in that folder are replaced. |
 | `--min-duration SEC` | 3 | Shortest allowed length. |
 | `--max-duration SEC` | 180 | Longest allowed length. |
