@@ -10,19 +10,20 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from helpers import ROOT, CheckerCase  # noqa: E402
 
 sys.path.insert(0, str(ROOT / "scripts"))
+import html_report  # noqa: E402
 import presets  # noqa: E402
 
 
 class PlatformTests(CheckerCase):
     def test_each_platform_draws_its_own_sheet_but_judges_the_same(self):
-        sheets, results = set(), set()
+        sheets = {}
         for platform in presets.load():
             report = json.loads(self.check(self.good, "--json", "--platform", platform).stdout)
             self.assertEqual(report["platform"], platform)
-            results.add(report["result"])
-            sheets.add((self.tmp / "frames" / "shorts-qa-contact-sheet.png").read_bytes())
-        different = {str(sorted(preset["zones"].items())) for preset in presets.load().values()}
-        self.assertEqual((len(sheets), results), (len(different), {"PASS"}))
+            self.assertEqual(report["result"], "PASS")
+            sheets[platform] = (self.tmp / "frames" / "shorts-qa-contact-sheet.png").read_bytes()
+        # Only these three have to look different. Other apps may have nearly the same boxes.
+        self.assertEqual(len({sheets[name] for name in ("shorts", "reels", "tiktok")}), 3)
         self.assertEqual(json.loads(self.check(self.good, "--json").stdout)["platform"], "shorts")
 
     def test_unknown_platform_is_refused(self):
@@ -55,6 +56,17 @@ class HtmlTests(CheckerCase):
             self.assertIn(item["fix"] or "", text)
         self.assertRegex(text, r'class="silent" style="left:37\.\d+%;width:2[45]\.\d+%"')
         self.assertIn('class="frozen" style="left:0.00%', text)
+
+    def test_page_shows_the_chosen_app_and_escapes_its_name(self):
+        self.assert_output(self.check(self.good, "--html", "--platform", "tiktok"), 0)
+        text = self.read(self.tmp / "frames" / "shorts-qa-report.html")
+        self.assertIn("Show areas that TikTok may cover", text)
+        self.assertIn("top:76.00%", text)
+        report = json.loads(self.check(self.good, "--json").stdout)
+        app = {**presets.load()["shorts"], "name": "<b>App</b>"}
+        page = html_report.video_page(report, [("start", b"")], app, presets.ZONE_COLORS)
+        self.assertNotIn("<b>", page)
+        self.assertEqual(page.count("&lt;b&gt;App&lt;/b&gt;"), 2)
 
     def test_custom_place_and_part_that_was_not_scanned(self):
         target = self.tmp / "new" / "report.html"

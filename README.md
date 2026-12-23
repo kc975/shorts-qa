@@ -56,7 +56,7 @@ python3 scripts/check_short.py my-video.mp4 --platform tiktok --html
 
 `--platform` can be `shorts` (the default), `reels` or `tiktok`. It only moves the boxes; the checks stay the same. **The box positions are estimates.** They have not been compared with the real apps, which also change their layouts.
 
-Each app is one small file in [platforms](platforms/README.md), so [adding another one](CONTRIBUTING.md#add-a-platform-preset) needs no code.
+Each app is one small file in [platforms](platforms/README.md), so [adding another one](CONTRIBUTING.md#add-a-platform-preset) needs no change to the checker.
 
 ## Check a whole folder
 

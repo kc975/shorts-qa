@@ -41,6 +41,12 @@ class PresetTests(unittest.TestCase):
         (self.tmp / "example.json").write_text(re.search(r"```json\n(.*?)```", guide, re.S).group(1))
         self.assertEqual(list(presets.load(self.tmp)), ["example"])
 
+    def test_hidden_files_and_windows_text_files_are_fine(self):
+        text = (ROOT / "platforms" / "shorts.json").read_text(encoding="utf-8")
+        (self.tmp / "app.json").write_text(text, encoding="utf-8-sig")  # Windows Notepad can add this marker
+        (self.tmp / "._app.json").write_bytes(b"\x00\x05")
+        self.assertEqual(list(presets.load(self.tmp)), ["app"])
+
     def test_a_new_file_works_without_changing_any_code(self):
         for part in ("scripts", "platforms"):
             shutil.copytree(ROOT / part, self.tmp / part, ignore=shutil.ignore_patterns("__pycache__"))
@@ -58,7 +64,10 @@ class PresetTests(unittest.TestCase):
 
         for name, text, message in (
                 ("My App.json", json.dumps(good), "file name may only use lowercase"),
+                ("app.JSON", json.dumps(good), "file name may only use lowercase"),
                 ("app.json", '{"name": "App",}', "not valid JSON"),
+                ("app.json", "[" * 100000, "not valid JSON"),
+                ("app.json", '{"zones": {"top": {}, "top": {}}}', "'top' appears twice"),
                 ("app.json", "[]", "needs exactly these fields: name, source, zones"),
                 ("app.json", json.dumps({**good, "extra": 1}), "needs exactly these fields"),
                 ("app.json", json.dumps({**good, "source": " "}), "'source' must be text"),
@@ -69,8 +78,9 @@ class PresetTests(unittest.TestCase):
                 ("app.json", with_box(y="0.4"), "must be a number from 0 to 1"),
                 ("app.json", with_box(y=True), "must be a number from 0 to 1"),
                 ("app.json", with_box(y=float("nan")), "must be a number from 0 to 1"),
-                ("app.json", with_box(height=0), "has no size"),
-                ("app.json", with_box(x=0.9), "goes past the edge")):
+                ("app.json", with_box(height=0.001), "is too thin"),
+                ("app.json", with_box(x=0.9), "goes past the edge"),
+                ("app.json", with_box(y=0.9), "goes past the edge")):
             with self.subTest(message=message, text=text[:60]):
                 folder = Path(tempfile.mkdtemp(dir=self.tmp))
                 (folder / name).write_text(text)
