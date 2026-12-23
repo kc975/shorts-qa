@@ -36,7 +36,7 @@
 ## Still open
 
 - [ ] Try it on real videos and adjust the limits if needed
-- [x] Run the evals with a real agent (one full run, 6 of 6)
+- [x] Run the evals with a real agent (6 of 6 in one full run, then the retry-limit scenario in one run)
 - [x] See the GitHub Actions file run for the first time
 - [ ] Run `skills-ref validate` (not installed)
 - [ ] Human review, then update the "pending" line in the README
