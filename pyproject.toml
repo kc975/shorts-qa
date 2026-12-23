@@ -23,9 +23,6 @@ classifiers = [
 [project.scripts]
 shorts-qa = "shorts_qa.check_short:main"
 
-[project.urls]
-Source = "https://github.com/kc975/shorts-qa"
-
 # The scripts stay where Agent Skills expect them. Only an installed copy gets a package folder.
 [tool.hatch.build.targets.wheel.force-include]
 "scripts/check_short.py" = "shorts_qa/check_short.py"

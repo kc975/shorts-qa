@@ -35,8 +35,13 @@ class PackagingTests(unittest.TestCase):
         skill = re.search(r'^  version: "(.+)"$', (ROOT / "SKILL.md").read_text(encoding="utf-8"), re.M).group(1)
         self.assertEqual(version, f"{skill}.0")
 
-    def test_nothing_else_gets_installed(self):
+    def test_no_other_packages_are_needed(self):
         self.assertIn("\ndependencies = []\n", PROJECT)
+        self.assertNotIn("optional-dependencies", PROJECT)
+
+    def test_it_cannot_be_uploaded_by_accident(self):
+        # Remove this test on purpose when v1.0.0 is released.
+        self.assertIn('\n    "Private :: Do Not Upload",', PROJECT)
 
 
 if __name__ == "__main__":
