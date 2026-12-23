@@ -195,16 +195,26 @@ class MovementTests(CheckerCase):
         return f"drawbox=t=fill:color={color}@{light}:enable='between(t,{start - 0.05},{end - 0.05})'"
 
     def test_flashes_are_not_cuts(self):
-        # One picture of pure white, three pictures of fading light, and one black blink.
+        # One picture of pure white, three pictures of fading light, and a black blink that jumps twice.
         flashes = ",".join([self.flash(1, 1.1), self.flash(3, 3.1, 0.8), self.flash(3.1, 3.2, 0.5),
-                            self.flash(3.2, 3.3, 0.2), self.flash(5, 5.1, color="black")])
+                            self.flash(3.2, 3.3, 0.2), self.flash(5, 5.2, color="black")])
         data = self.assert_checks(self.make("flashes.mp4", video=f"{CUTS},{flashes}"), "PASS")["cut_pacing"]
         self.assert_near(data["cuts"], [2, 4, 6], 0.01)
         self.assertEqual({round(at) for at in data["ignored_flashes"]}, {1, 3, 5})
+        self.assertAlmostEqual(max(data["ignored_flashes"]), 5.2, delta=0.01)
 
     def test_cut_hidden_by_a_flash_still_counts(self):
         data = self.assert_checks(self.make("hidden.mp4", video=f"{CUTS},{self.flash(4, 4.1)}"), "PASS")["cut_pacing"]
         self.assertEqual({round(at) for at in data["cuts"]}, {2, 4, 6})
+        self.assertEqual(data["ignored_flashes"], [])
+
+    def test_quick_cutaway_to_another_shot_is_not_a_flash(self):
+        # Two pictures of a brighter, completely different shot, then back to the first one.
+        video = self.make("cutaway.mp4", video="null", picture=(
+            "testsrc2=size=1080x1920:rate=10:duration=8[a];mandelbrot=size=1080x1920:rate=10,"
+            "eq=brightness=0.3[b];[a][b]overlay=shortest=1:enable='between(mod(t,2),0.95,1.15)'"))
+        data = self.assert_checks(video, "PASS")["cut_pacing"]
+        self.assertEqual({round(at) for at in data["cuts"]}, {1, 3, 5, 7})
         self.assertEqual(data["ignored_flashes"], [])
 
     def test_a_similar_picture_without_a_flash_is_still_a_cut(self):
@@ -240,12 +250,26 @@ class BlackEndingTests(CheckerCase):
     def test_other_endings_keep_the_normal_end_still(self):
         card = self.make("card.mp4", video="drawbox=t=fill:color=black:enable='gte(t,6.95)',"
                                            "drawbox=x=400:y=900:w=280:h=60:t=fill:color=white:enable='gte(t,6.95)'")
+        thin = self.make("thin.mp4", video="drawbox=t=fill:color=black:enable='gte(t,6.95)',"
+                                           "drawbox=x=200:y=900:w=680:h=4:t=fill:color=white:enable='gte(t,6.95)'")
+        blink = self.make("blink.mp4", video="drawbox=t=fill:color=black:enable='between(t,6.45,7.45)'")
         long = self.make("long.mp4", video="drawbox=t=fill:color=black:enable='gte(t,3)'")
-        for video, flags in ((self.good, ()), (card, ()), (long, ()), (long, ("--max-duration", "5"))):
+        for video, flags in ((self.good, ()), (card, ()), (thin, ()), (long, ()),
+                             (blink, ("--max-duration", "7"))):  # the scan stops in the black, before the real end
             with self.subTest(video.name, flags=flags):
                 found = self.key_frames(video, *flags)
                 self.assertIsNone(found["data"]["black_from"])
                 self.assertEqual(found["detail"], "5 stills and 1 safe-zone sheet saved")
+
+    def test_picture_that_starts_after_the_sound(self):
+        # A dark shot, a bright one, then black. The picture starts 2 seconds into the file.
+        late = self.tmp / "late.mp4"
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=duration=10", "-itsoffset", "2",
+                        "-f", "lavfi", "-i", "color=0x404040:size=1080x1920:rate=10:duration=8", "-map", "1:v", "-map", "0:a",
+                        "-vf", "drawbox=t=fill:color=0xd0d0d0:enable='gte(t,7.95)',drawbox=t=fill:color=black:enable='gte(t,8.95)'",
+                        "-c:v", "mpeg4", "-q:v", "3", str(late)], check=True)
+        self.assertIsNotNone(self.key_frames(late)["data"]["black_from"])
+        self.assertGreater(self.end_light(), 150, "the end still must be from the bright shot")
 
     def test_cut_off_file_that_stops_on_black_still_fails(self):
         whole, cut = self.tmp / "whole.mp4", self.tmp / "cut.mp4"

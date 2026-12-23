@@ -78,7 +78,7 @@ One line each: what was chosen, and why.
 - **A video that holds its last picture uses that picture for its late stills:** there is no newer picture to save. The file must show that the picture really lasts to the end, because a cut-off file looks similar.
 
 - **If a video ends in black, the end still shows the last clear picture before it:** a black still hides what to check, and the report says when it moved. A file that is cut off still fails, because the normal end still has to save first.
-- **A flash is not a cut if the same picture comes back within 0.3 seconds:** the brightness must jump, and the pictures around it must match. The limits came from one real Short, where flashes matched 94% or more and real cuts 68% or less, so they may need tuning.
+- **A flash is not a cut if the same picture comes back within 0.3 seconds:** the brightness must jump, the pictures around it must match, and the flash itself must be blank or still show the same shot. Without that last part, a quick cutaway to another shot was thrown away too. The limits came from one real Short, where the shots around a flash matched 94% or more, the flash itself 82% or more, and real cuts 68% or less, so they may need tuning.
 - **Sound that outlasts the picture gets its own note in the web report:** it used to be blamed on the length limit.
 
 ## Platform presets

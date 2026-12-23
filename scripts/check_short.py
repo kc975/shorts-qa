@@ -53,10 +53,12 @@ HELD_END = 0.1          # a last picture shown for longer than this many seconds
 BAR_FAIL_SHARE = 0.5    # bars in over half the frames = FAIL
 BAR_WARN_SHARE = 0.1    # bars in over a tenth of the frames = WARN
 CUT_SCORE = 0.2         # how different two frames must be to count as a cut (0 to 1)
-SMALL_SIZE = (18, 32)   # tiny grey copies are enough to spot flashes and a black ending
+SMALL_SIZE = (18, 32)   # tiny grey copies are enough to spot flashes
 FLASH_SECONDS = 0.3     # look this far on both sides of a jump for the same picture
 FLASH_LIGHT = 25        # a flash changes the average brightness by at least this much (0 to 255)
 FLASH_MATCH = 0.85      # how alike the pictures around a flash must be (1 = same)
+FLASH_TRACE = 0.75      # how much of the shot must still show through the flash itself (1 = all)
+FLASH_BLANK = 8         # or the flash is this close to one plain colour (0 to 255)
 FADE_SECONDS = 1.0      # a fade to black can start this long before the black
 FADE_KEEP = 0.8         # a picture this bright, next to the brightest one before the fade, is clear enough
 FREEZE_NOISE = 0.003    # differences smaller than this count as "nothing moved"
@@ -253,7 +255,7 @@ def scan_picture(ffmpeg, video, stream, seconds, max_static):
     starts, where a cut-off file stops (or None), flash times, and the black ending (or None)."""
     filters = ("setpts=PTS-STARTPTS,scale=270:480,format=yuv420p,"
                f"freezedetect=n={FREEZE_NOISE}:d={max_static},"
-               "select='gte(scene,0)',metadata=print:file=-,"
+               "select='gte(scene,0)',signalstats,metadata=print:file=-,"
                # Renumber the tiny copies, so ffmpeg writes one for each picture. It may repeat the last one.
                f"scale={SMALL_SIZE[0]}:{SMALL_SIZE[1]},format=gray,settb=1/25,setpts=N,fps=25")
     try:
@@ -265,7 +267,7 @@ def scan_picture(ffmpeg, video, stream, seconds, max_static):
             raw = small.read_bytes() if small.is_file() else b""
     except OSError as error:
         raise CannotCheck(f"temporary files cannot be saved ({error.strerror}).")
-    jumps, times, frozen, at, gap = [], [], [], None, 0
+    jumps, times, brightest, frozen, at, gap = [], [], [], [], None, 0
     for line in result.stdout.splitlines():
         if line.startswith("frame:"):
             before, at = at, float(line.rsplit("pts_time:", 1)[1])
@@ -276,6 +278,8 @@ def scan_picture(ffmpeg, video, stream, seconds, max_static):
         name = key.rsplit(".", 1)[-1]
         if name == "scene_score" and float(value) >= CUT_SCORE:
             jumps.append(len(times) - 1)
+        elif name == "YMAX":  # video stores black as 16 and white as 235
+            brightest.append((float(value) - 16) * 255 / 219)
         elif name == "freeze_start":
             frozen.append([float(value), seconds])  # stays open if it lasts to the end
         elif name == "freeze_end" and frozen:
@@ -291,7 +295,7 @@ def scan_picture(ffmpeg, video, stream, seconds, max_static):
     flashes = [jump for jump in jumps if copies and is_flash(copies, times, jump)]
     cuts = [jump for jump in jumps if jump not in flashes]
     return ([round(times[cut], 2) for cut in cuts], gaps(frozen, seconds), at, stops,
-            [round(times[flash], 2) for flash in flashes], black_ending(copies, times, cuts))
+            [round(times[flash], 2) for flash in flashes], black_ending(copies, brightest, times, cuts))
 
 
 def light(copy):
@@ -306,22 +310,34 @@ def likeness(first, second):
     return shared / spread if spread else 0
 
 
+def spread(copy):
+    middle = light(copy)
+    return math.sqrt(sum((value - middle) ** 2 for value in copy) / len(copy))
+
+
 def is_flash(copies, times, jump):
-    """True if the light jumps and the same picture then comes back, so it is not a new shot."""
+    """True if the light jumps and the same picture then comes back, so it is not a new shot.
+
+    The bright or dark pictures in between must be blank or still show the same shot.
+    Otherwise it is a quick cutaway, which is a real cut.
+    """
     near = [i for i, at in enumerate(times) if abs(at - times[jump]) <= FLASH_SECONDS + 0.001]
     after = near[-1]
-    for before in {near[0], jump - 1}:  # a very short flash can jump twice, so look further back too
-        sides = light(copies[before]), light(copies[after])
-        if (any(min(abs(light(copies[i]) - side) for side in sides) >= FLASH_LIGHT for i in range(before, after))
-                and likeness(copies[before], copies[after]) >= FLASH_MATCH):
+    for before in {max(near[0] - 1, 0), jump - 1}:  # a very short flash can jump twice, so look further back too
+        sides = copies[before], copies[after]
+        lit = [copy for copy in copies[before:after]
+               if min(abs(light(copy) - light(side)) for side in sides) >= FLASH_LIGHT]
+        if (lit and likeness(*sides) >= FLASH_MATCH
+                and all(spread(copy) <= FLASH_BLANK or max(likeness(copy, side) for side in sides) >= FLASH_TRACE
+                        for copy in lit)):
             return True
     return False
 
 
-def black_ending(copies, times, cuts):
+def black_ending(copies, brightest, times, cuts):
     """Return (when the last clear picture is shown, when the black starts), or None."""
     start = len(copies)
-    while start and max(copies[start - 1]) <= BLACK_LEVEL:
+    while start and len(brightest) == len(copies) and brightest[start - 1] <= BLACK_LEVEL:
         start -= 1
     if start in (0, len(copies)):  # all black, or no black ending
         return None
@@ -480,7 +496,7 @@ def pacing_result(cuts, flashes, seconds):
     average = seconds / (len(cuts) + 1)
     shown = round(average, 1)  # judge the number people see, so the label and the result always agree
     detail = (f"about {shown:.1f}s per shot, {len(cuts)} cut{'' if len(cuts) == 1 else 's'} "
-              f"found (slow above {SLOW_SHOT:g}s)")
+              f"found{', not counting brief flashes' if flashes else ''} (slow above {SLOW_SHOT:g}s)")
     return ("WARN" if shown > SLOW_SHOT else "PASS"), detail, {
         "average_shot_seconds": round(average, 2), "cuts": cuts, "ignored_flashes": flashes}
 
@@ -582,9 +598,11 @@ def check(video, folder, args):
             and picture_length(tools["ffprobe"], video, stream) >= video_seconds - HELD_END)
     if scan_seconds < video_seconds or black and black[1] <= video_seconds * 0.75:
         black = None  # the real ending was not seen, or the black is too long to be just an ending
+    # The scan counts from the first picture, but seeking counts from the start of the file.
+    late = max(0, (number(stream.get("start_time")) or 0) - (number(info.get("format", {}).get("start_time")) or 0))
     saved, failed = extract_frames(ffmpeg, video, stream, video_seconds, Path(folder),
                                    presets.load()[args.platform]["zones"], last if held else None,
-                                   before_black=black[0] if black else None)
+                                   before_black=black[0] + late if black else None)
 
     right_shape = abs(aspect / (WIDTH / HEIGHT) - 1) <= ASPECT_TOLERANCE
 
