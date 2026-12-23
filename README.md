@@ -20,6 +20,8 @@ cd shorts-qa
 python3 scripts/check_short.py my-video.mp4 --html
 ```
 
+Then open `shorts-qa-frames/shorts-qa-report.html` in a browser.
+
 You can also install it [as a skill for your AI assistant](#as-a-skill-for-your-ai-assistant) or [as a `shorts-qa` command](#as-a-shorts-qa-command).
 
 - **Tested with a real AI agent:** Claude Sonnet 5.5 passed all 7 test situations, 6 in one run and the 7th in another. That is one try each, so it is a good sign, not proof. [See the results](evals/README.md#results-so-far).
