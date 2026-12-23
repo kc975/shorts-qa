@@ -19,6 +19,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from collections import Counter
 from pathlib import Path
 
@@ -52,8 +53,16 @@ HELD_END = 0.1          # a last picture shown for longer than this many seconds
 BAR_FAIL_SHARE = 0.5    # bars in over half the frames = FAIL
 BAR_WARN_SHARE = 0.1    # bars in over a tenth of the frames = WARN
 CUT_SCORE = 0.2         # how different two frames must be to count as a cut (0 to 1)
+SMALL_SIZE = (18, 32)   # tiny grey copies are enough to spot flashes
+FLASH_SECONDS = 0.3     # look this far on both sides of a jump for the same picture
+FLASH_LIGHT = 25        # a flash changes the average brightness by at least this much (0 to 255)
+FLASH_MATCH = 0.85      # how alike the pictures around a flash must be (1 = same)
+FLASH_TRACE = 0.75      # how much of the shot must still show through the flash itself (1 = all)
+FLASH_BLANK = 8         # or the flash is this close to one plain colour (0 to 255)
+FADE_SECONDS = 1.0      # a fade to black can start this long before the black
+FADE_KEEP = 0.8         # a picture this bright, next to the brightest one before the fade, is clear enough
 FREEZE_NOISE = 0.003    # differences smaller than this count as "nothing moved"
-TARGET_SHOT = (1.5, 3.0)
+SLOW_SHOT = 3.0         # shots averaging longer than this many seconds are slow
 SILENCE_DB = -40        # quieter than this counts as silence
 MUTE_DB = -45           # a track with a lower average is effectively mute
 CLIP_DB = -0.05         # peaks at (or rounding to) 0 dB may be distorted
@@ -177,10 +186,11 @@ def displayed_size(stream):
     return width, height, aspect
 
 
-def extract_frames(ffmpeg, video, stream, seconds, folder, zones, held_from):
+def extract_frames(ffmpeg, video, stream, seconds, folder, zones, held_from, before_black=None):
     """Save five stills plus the safe-zone sheet. Return (saved names, failed names).
 
     `held_from` is when the last picture starts, if the video holds it until the end, or None.
+    `before_black` is when to take the "end" still if the video ends in black, or None.
     ffmpeg runs inside `folder` and only sees plain file names, because it can misread a
     folder name such as "100%d", "a:b" or "-out".
     """
@@ -200,17 +210,25 @@ def extract_frames(ffmpeg, video, stream, seconds, folder, zones, held_from):
         if held_from is not None and options[0] >= held_from:
             options = [*options, max(0, held_from - 0.01)]
         for at in options:
-            run([ffmpeg, "-v", "error", "-nostdin", "-y", *LOCAL_ONLY,
-                 "-ss", f"{at:.3f}", "-i", str(video), "-map", f"0:{stream['index']}",
-                 "-vf", f"{rotation(stream)[1]}null", "-frames:v", "1", "-q:v", "3", "-update", "1", target.name], folder=folder)
+            save_still(ffmpeg, video, stream, at, target)
             if was_saved(target):
                 break
+    # Only swap a black end still that was really saved. A cut-off file has none, and must still fail.
+    if before_black is not None and was_saved(targets[-1]):
+        save_still(ffmpeg, video, stream, max(0, before_black - 0.01), targets[-1])
     if all(was_saved(target) for target in targets):
         make_sheet(ffmpeg, targets, sheet, zones)
     names = {True: [], False: []}
     for target in [*targets, sheet]:
         names[was_saved(target)].append(target.name)
     return names[True], names[False]
+
+
+def save_still(ffmpeg, video, stream, at, target):
+    run([ffmpeg, "-v", "error", "-nostdin", "-y", *LOCAL_ONLY,
+         "-ss", f"{at:.3f}", "-i", str(video), "-map", f"0:{stream['index']}",
+         "-vf", f"{rotation(stream)[1]}null", "-frames:v", "1", "-q:v", "3", "-update", "1", target.name],
+        folder=target.parent)
 
 
 def was_saved(path):
@@ -234,23 +252,34 @@ def make_sheet(ffmpeg, frames, sheet, zones):
 
 def scan_picture(ffmpeg, video, stream, seconds, max_static):
     """Watch the whole picture once. Return cut times, frozen stretches, when the last picture
-    starts, and where a cut-off file stops (or None)."""
+    starts, where a cut-off file stops (or None), flash times, and the black ending (or None)."""
     filters = ("setpts=PTS-STARTPTS,scale=270:480,format=yuv420p,"
                f"freezedetect=n={FREEZE_NOISE}:d={max_static},"
-               "select='gte(scene,0)',metadata=print:file=-")
-    result = run([ffmpeg, "-v", "error", "-nostdin", *LOCAL_ONLY, "-t", f"{seconds:.3f}",
-                  "-i", str(video), "-map", f"0:{stream['index']}", "-vf", filters,
-                  "-f", "null", "-"])
-    cuts, frozen, at, gap = [], [], None, 0
+               "select='gte(scene,0)',signalstats,metadata=print:file=-,"
+               # Renumber the tiny copies, so ffmpeg writes one for each picture. It may repeat the last one.
+               f"scale={SMALL_SIZE[0]}:{SMALL_SIZE[1]},format=gray,settb=1/25,setpts=N,fps=25")
+    try:
+        with tempfile.TemporaryDirectory() as folder:
+            result = run([ffmpeg, "-v", "error", "-nostdin", *LOCAL_ONLY, "-t", f"{seconds:.3f}",
+                          "-i", str(video), "-map", f"0:{stream['index']}", "-vf", filters,
+                          "-r", "25", "-f", "rawvideo", "small.raw"], folder=folder)
+            small = Path(folder, "small.raw")
+            raw = small.read_bytes() if small.is_file() else b""
+    except OSError as error:
+        raise CannotCheck(f"temporary files cannot be saved ({error.strerror}).")
+    jumps, times, brightest, frozen, at, gap = [], [], [], [], None, 0
     for line in result.stdout.splitlines():
         if line.startswith("frame:"):
             before, at = at, float(line.rsplit("pts_time:", 1)[1])
             gap = at - before if before is not None else 0  # time between the last two pictures
+            times.append(at)
             continue
         key, _, value = line.partition("=")
         name = key.rsplit(".", 1)[-1]
         if name == "scene_score" and float(value) >= CUT_SCORE:
-            cuts.append(round(at, 2))
+            jumps.append(len(times) - 1)
+        elif name == "YMAX":  # video stores black as 16 and white as 235
+            brightest.append((float(value) - 16) * 255 / 219)
         elif name == "freeze_start":
             frozen.append([float(value), seconds])  # stays open if it lasts to the end
         elif name == "freeze_end" and frozen:
@@ -259,7 +288,64 @@ def scan_picture(ffmpeg, video, stream, seconds, max_static):
         raise CannotCheck("ffmpeg could not scan the picture. The file may be damaged.")
     # A held last frame can also end early, so only call it cut off if ffmpeg reported damage too.
     stops = round(at, 2) if result.stderr.strip() and seconds - at > MISSING_END + gap else None
-    return cuts, gaps(frozen, seconds), at, stops
+    size = SMALL_SIZE[0] * SMALL_SIZE[1]
+    copies = [raw[start:start + size] for start in range(0, len(raw), size)][:len(times)]
+    if len(raw) < size * len(times):  # some are missing, so they can't be matched to the pictures
+        copies = []
+    flashes = [jump for jump in jumps if copies and is_flash(copies, times, jump)]
+    cuts = [jump for jump in jumps if jump not in flashes]
+    return ([round(times[cut], 2) for cut in cuts], gaps(frozen, seconds), at, stops,
+            [round(times[flash], 2) for flash in flashes], black_ending(copies, brightest, times, cuts))
+
+
+def light(copy):
+    return sum(copy) / len(copy)
+
+
+def likeness(first, second):
+    """Compare two tiny pictures while ignoring overall brightness. 1 = same, 0 or less = unrelated."""
+    middle, other = light(first), light(second)
+    shared = sum((a - middle) * (b - other) for a, b in zip(first, second))
+    spread = math.sqrt(sum((a - middle) ** 2 for a in first) * sum((b - other) ** 2 for b in second))
+    return shared / spread if spread else 0
+
+
+def spread(copy):
+    middle = light(copy)
+    return math.sqrt(sum((value - middle) ** 2 for value in copy) / len(copy))
+
+
+def is_flash(copies, times, jump):
+    """True if the light jumps and the same picture then comes back, so it is not a new shot.
+
+    The bright or dark pictures in between must be blank or still show the same shot.
+    Otherwise it is a quick cutaway, which is a real cut.
+    """
+    near = [i for i, at in enumerate(times) if abs(at - times[jump]) <= FLASH_SECONDS + 0.001]
+    after = near[-1]
+    for before in {max(near[0] - 1, 0), jump - 1}:  # a very short flash can jump twice, so look further back too
+        sides = copies[before], copies[after]
+        lit = [copy for copy in copies[before:after]
+               if min(abs(light(copy) - light(side)) for side in sides) >= FLASH_LIGHT]
+        if (lit and likeness(*sides) >= FLASH_MATCH
+                and all(spread(copy) <= FLASH_BLANK or max(likeness(copy, side) for side in sides) >= FLASH_TRACE
+                        for copy in lit)):
+            return True
+    return False
+
+
+def black_ending(copies, brightest, times, cuts):
+    """Return (when the last clear picture is shown, when the black starts), or None."""
+    start = len(copies)
+    while start and len(brightest) == len(copies) and brightest[start - 1] <= BLACK_LEVEL:
+        start -= 1
+    if start in (0, len(copies)):  # all black, or no black ending
+        return None
+    # Skip the dim part of a fade, but stay inside the last shot.
+    shot = max((cut for cut in cuts if cut < start), default=0)
+    fade = [i for i in range(shot, start) if times[start] - times[i] <= FADE_SECONDS] or [start - 1]
+    enough = FADE_KEEP * max(light(copies[i]) for i in fade)
+    return times[max(i for i in fade if light(copies[i]) >= enough)], times[start]
 
 
 def scan_sound(ffmpeg, video, stream, seconds, max_silence):
@@ -406,13 +492,13 @@ def resolution_result(width, height, right_shape):
     return "WARN", f"{width}x{height} is 9:16 but {note} than {WIDTH}x{HEIGHT}, {effect}", data
 
 
-def pacing_result(cuts, seconds, max_static):
+def pacing_result(cuts, flashes, seconds):
     average = seconds / (len(cuts) + 1)
-    low, high = TARGET_SHOT
-    detail = (f"about {average:.1f}s per shot, {len(cuts)} cut{'' if len(cuts) == 1 else 's'} "
-              f"found (target {low:g}s to {high:g}s)")
-    return ("WARN" if average > max_static else "PASS"), detail, {
-        "average_shot_seconds": round(average, 2), "cuts": cuts}
+    shown = round(average, 1)  # judge the number people see, so the label and the result always agree
+    detail = (f"about {shown:.1f}s per shot, {len(cuts)} cut{'' if len(cuts) == 1 else 's'} "
+              f"found{', not counting brief flashes' if flashes else ''} (slow above {SLOW_SHOT:g}s)")
+    return ("WARN" if shown > SLOW_SHOT else "PASS"), detail, {
+        "average_shot_seconds": round(average, 2), "cuts": cuts, "ignored_flashes": flashes}
 
 
 def sound_results(sound, args):
@@ -503,15 +589,20 @@ def check(video, folder, args):
 
     # A video over the limit already fails, so never scan further than the limit.
     scan_seconds = min(video_seconds, args.max_duration)
-    cuts, frozen, last, stops = scan_picture(ffmpeg, video, stream, scan_seconds, args.max_static)
+    cuts, frozen, last, stops, flashes, black = scan_picture(ffmpeg, video, stream, scan_seconds, args.max_static)
     samples = None if args.bar_check == "off" else sample_frames(ffmpeg, video, stream, scan_seconds)
     audio = next((s for s in info["streams"] if s.get("codec_type") == "audio"), None)
     sound = scan_sound(ffmpeg, video, audio, scan_seconds, args.max_silence) if audio else None
     # Holding the last picture is fine, but a cut-off file looks similar, so the file has to prove it.
     held = (scan_seconds == video_seconds and video_seconds - last > HELD_END
             and picture_length(tools["ffprobe"], video, stream) >= video_seconds - HELD_END)
+    if scan_seconds < video_seconds or black and black[1] <= video_seconds * 0.75:
+        black = None  # the real ending was not seen, or the black is too long to be just an ending
+    # The scan counts from the first picture, but seeking counts from the start of the file.
+    late = max(0, (number(stream.get("start_time")) or 0) - (number(info.get("format", {}).get("start_time")) or 0))
     saved, failed = extract_frames(ffmpeg, video, stream, video_seconds, Path(folder),
-                                   presets.load()[args.platform]["zones"], last if held else None)
+                                   presets.load()[args.platform]["zones"], last if held else None,
+                                   before_black=black[0] + late if black else None)
 
     right_shape = abs(aspect / (WIDTH / HEIGHT) - 1) <= ASPECT_TOLERANCE
 
@@ -525,16 +616,19 @@ def check(video, folder, args):
         ("duration", "Duration", verdict(args.min_duration <= seconds <= args.max_duration and stops is None),
          f"{seconds:.2f}s (allowed {args.min_duration:g}s to {args.max_duration:g}s)"
          + (f", but the file is damaged and its picture stops at {stops:.2f}s" if stops is not None else ""),
-         {"seconds": round(seconds, 2), "scanned_seconds": round(scan_seconds, 2), "picture_stops": stops}),
+         {"seconds": round(seconds, 2), "scanned_seconds": round(scan_seconds, 2),
+          "over_limit": video_seconds > args.max_duration, "picture_stops": stops}),
         ("black_bars", "Black bars", *bars_result(samples, args.bar_check, args.min_bar / 100)),
         *sound_results(sound, args),
-        ("cut_pacing", "Cut pacing", *pacing_result(cuts, scan_seconds, args.max_static)),
+        ("cut_pacing", "Cut pacing", *pacing_result(cuts, flashes, scan_seconds)),
         ("frozen_picture", "Frozen picture", "WARN" if frozen else "PASS",
          f"nothing moves at {describe(frozen)}" if frozen
          else f"no still stretch of {args.max_static:g}s or more", {"stretches": frozen}),
         ("key_frames", "Key frames", verdict(not failed),
          "could not save " + ", ".join(failed) if failed
-         else f"{len(FRAME_NAMES)} stills and 1 safe-zone sheet saved", {"files": saved}),
+         else f"{len(FRAME_NAMES)} stills and 1 safe-zone sheet saved"
+         + (f" (it ends in black from {black[1]:.2f}s, so the end still is from {black[0]:.2f}s)" if black else ""),
+         {"files": saved, "black_from": round(black[1], 2) if black else None}),
     ]
     checks = []
     for check_id, name, status, detail, data in results:
@@ -622,7 +716,7 @@ def build_parser():
     parser.add_argument("--max-silence", type=positive, default=0.8, metavar="SEC",
                         help="warn about silent gaps this long (default: %(default)s)")
     parser.add_argument("--max-static", type=positive, default=4.0, metavar="SEC",
-                        help="warn if the picture freezes, or shots average, this long (default: %(default)s)")
+                        help="warn if the picture freezes this long (default: %(default)s)")
     parser.add_argument("--platform", choices=sorted(presets.load()), default="shorts",
                         help="which app's estimated safe zones to draw (default: %(default)s)")
     parser.add_argument("--html", action="store_true",

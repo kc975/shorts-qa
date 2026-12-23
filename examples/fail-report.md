@@ -13,7 +13,7 @@ shorts-qa report: sample-fail.mp4
 [PASS] Loudness: average -21.7 dB, peak -17.7 dB
 [WARN] Dead air: silent at 5.02s to 6.50s
        Fix: Trim the silent parts or fill them with sound.
-[WARN] Cut pacing: about 12.0s per shot, 0 cuts found (target 1.5s to 3s)
+[WARN] Cut pacing: about 12.0s per shot, 0 cuts found (slow above 3s)
        Fix: Cut away sooner or add movement. If one long shot is on purpose, leave it.
 [WARN] Frozen picture: nothing moves at 2.97s to 8.00s
        Fix: Add a cut, zoom or movement during the still parts.

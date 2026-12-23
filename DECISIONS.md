@@ -11,7 +11,7 @@ One line each: what was chosen, and why.
 - **Sideways phone videos are judged as viewers see them:** otherwise good phone clips would fail.
 - **`allowed-tools` left out:** pre-approving Python would let an assistant run far more than this checker.
 - **Neutral Git name and email, for this repo only:** commits would otherwise contain a real name and email.
-- **README says human review is "pending":** nobody has reviewed it yet, so claiming otherwise would be false.
+- **README said human review was "pending" until the maintainer tried real exported vertical video:** claiming it sooner would have been false.
 - **No hook to block `git push`:** it was not requested as a file, and v0.1 stays tiny; `CLAUDE.md` says how to add real blocking.
 
 ## v0.2
@@ -23,7 +23,7 @@ One line each: what was chosen, and why.
 - **Audio that ends early counts as dead air:** the viewer hears silence either way.
 - **A cut needs a score of 0.2 or more:** at 0.3, test cuts inside black bars were missed.
 - **"Few cuts" and "nothing moves" are separate checks:** one long moving shot is not a frozen picture.
-- **Pace outside 1.5 to 3 seconds still passes, up to 4 seconds:** the target is a guide, so only clearly slow videos get a warning.
+- **Shots that average more than 3 seconds get a warning:** the first version showed a 3-second target but only warned above 4, so a slow video could pass while missing the target on its own label. The rounded number on screen is the one that is judged. `--max-static` now only covers frozen pictures.
 - **`--allow-silent` also covers a nearly mute track:** both mean the silence is on purpose.
 - **Checks that can't run say SKIP:** they should never look like a PASS.
 - **Safe zones are approximate:** platform layouts were not looked up (no network), and they differ by app.
@@ -76,6 +76,10 @@ One line each: what was chosen, and why.
 - **A cut-off video is a FAIL, not an ERROR:** the first part was still measured. It needs two signs: ffmpeg reports damage, and the picture stops over half a second early.
 - **ffmpeg runs inside the pictures folder and only sees plain file names:** ffmpeg 8 reads a folder name like `100%d` as "numbered pictures". ffmpeg 9 does not, so only the Linux test on GitHub showed it.
 - **A video that holds its last picture uses that picture for its late stills:** there is no newer picture to save. The file must show that the picture really lasts to the end, because a cut-off file looks similar.
+
+- **If a video ends in black, the end still shows the last clear picture before it:** a black still hides what to check, and the report says when it moved. A file that is cut off still fails, because the normal end still has to save first.
+- **A flash is not a cut if the same picture comes back within 0.3 seconds:** the brightness must jump, the pictures around it must match, and the flash itself must be blank or still show the same shot. Without that last part, a quick cutaway to another shot was thrown away too. The limits came from one real Short, where the shots around a flash matched 94% or more, the flash itself 82% or more, and real cuts 68% or less, so they may need tuning.
+- **Sound that outlasts the picture gets its own note in the web report:** it used to be blamed on the length limit.
 
 ## Platform presets
 

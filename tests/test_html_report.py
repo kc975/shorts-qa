@@ -72,7 +72,19 @@ class HtmlTests(CheckerCase):
         target = self.tmp / "new" / "report.html"
         self.assert_output(self.check(self.good, "--report-html", str(target), "--max-duration", "5"), 1,
                            "HTML report saved: report.html")
-        self.assertIn('class="unscanned" style="left:62.50%', self.read(target))
+        text = self.read(target)
+        self.assertIn('class="unscanned" style="left:62.50%', text)
+        self.assertIn("past the length limit", text)
+
+    def test_sound_longer_than_the_picture_is_not_blamed_on_the_limit(self):
+        report = json.loads(self.check(self.good, "--json").stdout)
+        length = next(c for c in report["checks"] if c["id"] == "duration")["data"]
+        for picture, sound, note in ((51.5, 51.6, False), (8, 10, True)):  # the first pair is 0.1000001 apart
+            length.update(scanned_seconds=picture, seconds=sound)
+            text = html_report.timeline(report)
+            self.assertNotIn("length limit", text)
+            self.assertEqual("has no picture" in text, note)
+            self.assertEqual('class="unscanned"' in text, note)
 
     def test_missing_audio_page_still_works(self):
         silent = self.make("silent.mp4", sound=None)

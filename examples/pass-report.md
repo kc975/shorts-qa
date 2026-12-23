@@ -11,7 +11,7 @@ shorts-qa report: sample-pass.mp4
 [PASS] Audio track: found
 [PASS] Loudness: average -21.1 dB, peak -12.0 dB
 [PASS] Dead air: no silent gap of 0.8s or more
-[PASS] Cut pacing: about 2.0s per shot, 4 cuts found (target 1.5s to 3s)
+[PASS] Cut pacing: about 2.0s per shot, 4 cuts found (slow above 3s)
 [PASS] Frozen picture: no still stretch of 4s or more
 [PASS] Key frames: 5 stills and 1 safe-zone sheet saved
 RESULT: PASS
