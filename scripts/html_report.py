@@ -75,7 +75,11 @@ def timeline(report):
     status = {item["id"]: item["status"] for item in report["checks"]}
     scanned = data["duration"]["scanned_seconds"]
     total = max(data["duration"]["seconds"], scanned)
-    rest = block("unscanned", scanned, total, total, "not scanned") if total - scanned > 0.1 else ""
+    rest = why = ""
+    if round(total - scanned, 2) > 0.1:  # sound often runs a tiny bit longer than the picture
+        rest = block("unscanned", scanned, total, total, "not checked")
+        why = (" The striped part was past the length limit, so it was not scanned." if data["duration"]["over_limit"]
+               else " The striped part has no picture, so it was not checked.")
     edges = [0, *data["cut_pacing"]["cuts"], scanned]
     shots = "".join(block("shot", a, b, total, f"shot, {a:.2f}s to {b:.2f}s") for a, b in zip(edges, edges[1:]))
 
@@ -95,7 +99,7 @@ def timeline(report):
             + f'<div class="track"><div></div><div class="ends"><span>0s</span><span>{total:.2f}s</span></div></div>'
             + (f"<ul>{''.join(notes)}</ul>" if notes else "")
             + '<p class="soft">Each colour change in the top row is an estimated cut.'
-            + (" The striped part was past the length limit, so it was not scanned." if rest else "") + "</p>")
+            + why + "</p>")
 
 
 def stills_section(stills, platform, colors):

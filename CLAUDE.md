@@ -6,7 +6,7 @@ A portable Agent Skill that checks vertical short videos (1080x1920) with a loca
 - Check a video: `python3 scripts/check_short.py VIDEO`
 - Check a folder: `--batch FOLDER`. Compare versions: `--diff OLD NEW`.
 - Full test suite: `python3 -m unittest discover -s tests -v`
-- One group: `python3 -m unittest tests.test_check_short.SoundTests` (also `ReportTests`, `ShapeTests`, `BarTests`, `DarkSceneTests`, `MovementTests`)
+- One group: `python3 -m unittest tests.test_check_short.SoundTests` (also `ReportTests`, `ShapeTests`, `BarTests`, `DarkSceneTests`, `MovementTests`, `BlackEndingTests`)
 - Report groups: `tests.test_html_report.PlatformTests` and `HtmlTests`. Shared helpers are in `tests/helpers.py`.
 - App preset group: `tests.test_platforms.PresetTests` (about a second, no video tools needed).
 - Packaging group: `tests.test_packaging.PackagingTests` (no internet needed).

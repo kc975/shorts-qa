@@ -26,7 +26,7 @@ shorts-qa report: sample-fail.mp4
 [PASS] Loudness: average -21.7 dB, peak -17.7 dB
 [WARN] Dead air: silent at 5.02s to 6.50s
        Fix: Trim the silent parts or fill them with sound.
-[WARN] Cut pacing: about 12.0s per shot, 0 cuts found (target 1.5s to 3s)
+[WARN] Cut pacing: about 12.0s per shot, 0 cuts found (slow above 3s)
        Fix: Cut away sooner or add movement. If one long shot is on purpose, leave it.
 [WARN] Frozen picture: nothing moves at 2.97s to 8.00s
        Fix: Add a cut, zoom or movement during the still parts.
@@ -74,13 +74,25 @@ python3 scripts/check_short.py --diff old.mp4 new.mp4
 
 It lists what was fixed, what is still there and what got worse, along with changes in length, loudness, silence, cuts and black edges.
 
-## What it checks
+## What shorts-qa catches vs. doesn't catch
 
-- Size, shape and length. A 720x1280 video gets a WARN, not a FAIL, and sideways phone clips are read the right way up.
-- Black bars around the picture
-- Missing, nearly silent or possibly distorted sound
-- Silent gaps, with exact times
-- How often the picture cuts, and stretches where nothing moves
+| It catches | It doesn't judge |
+|---|---|
+| Wrong size, shape or length. A 720x1280 video only gets a WARN, and sideways phone clips are read the right way up. | Whether the video is creative, funny or worth watching |
+| Black bars around the picture | Whether an AI voice sounds natural |
+| Missing, nearly silent or possibly distorted sound | Whether lips match the words |
+| Silent gaps, with exact times | A pause in the talking while music or background sound keeps playing |
+| Slow pacing, and stretches where nothing moves | Whether a slow part is on purpose |
+| The areas that apps often cover, drawn on five frames | Whether text or a face is inside those areas. You or your assistant need to look. |
+
+**Steady music or background sound can hide pauses.** The checker listens for near silence, so a gap in the voice with music under it is not reported.
+
+More limits to know about:
+
+- All limits, and the coloured areas, are this project's estimates, not official platform rules.
+- Bars filled with blur, colour or text are not detected, and the cut count is an estimate.
+- It can't always tell black bars from a dark scene. When it isn't sure, it gives a WARN and says so instead of a FAIL.
+- A PASS means the file is technically fine, not that people will like the video.
 
 ## What you need
 
@@ -164,21 +176,13 @@ python3 scripts/run_evals.py --mode dry-run
 
 To test a real agent, see [evals/README.md](evals/README.md). On December 22, 2026, Claude Sonnet 5.5 passed the first 6 in one full run, then the 7th in a single run, where it stopped after 3 failed fixes. One run is not proof, because agents vary.
 
-## What it can't tell you
-
-- All limits, and the coloured areas, are this project's estimates, not official platform rules.
-- It marks the areas apps often cover, but it can't spot covered text or faces for you.
-- Bars filled with blur, colour or text are not detected, and the cut count is an estimate.
-- It can't always tell black bars from a dark scene. When it isn't sure, it gives a WARN and says so instead of a FAIL.
-- A PASS means the file is technically fine, not that people will like the video.
-
 ## Help improve it
 
 Ideas, bug reports and fixes are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## AI-assisted
 
-Built with Claude Opus 5.6. **Human review: pending for v0.3.**
+Built with Claude Opus 5.6. **Human review: reviewed.** The maintainer checked its results on real exported vertical video, which led to fixes for black endings, flashes and slow pacing. The safe-zone boxes are still estimates.
 
 ## License
 
