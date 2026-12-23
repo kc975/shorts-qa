@@ -1,4 +1,4 @@
-"""Tests for the platform presets and the HTML report."""
+"""Tests for the safe-zone sheet and the HTML report. The preset files have their own tests in test_platforms.py."""
 import json
 import re
 import sys
@@ -10,24 +10,19 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from helpers import ROOT, CheckerCase  # noqa: E402
 
 sys.path.insert(0, str(ROOT / "scripts"))
-from check_short import SAFE_ZONES, ZONE_COLORS  # noqa: E402
+import presets  # noqa: E402
 
 
 class PlatformTests(CheckerCase):
-    def test_zones_stay_inside_the_picture(self):
-        for zones in SAFE_ZONES.values():
-            self.assertEqual(set(zones), set(ZONE_COLORS))
-            for x, y, w, h in zones.values():
-                self.assertTrue(x >= 0 and y >= 0 and w > 0 and h > 0 and x + w <= 1.0001 and y + h <= 1.0001)
-
     def test_each_platform_draws_its_own_sheet_but_judges_the_same(self):
         sheets, results = set(), set()
-        for platform in SAFE_ZONES:
+        for platform in presets.load():
             report = json.loads(self.check(self.good, "--json", "--platform", platform).stdout)
             self.assertEqual(report["platform"], platform)
             results.add(report["result"])
             sheets.add((self.tmp / "frames" / "shorts-qa-contact-sheet.png").read_bytes())
-        self.assertEqual((len(sheets), results), (3, {"PASS"}))
+        different = {str(sorted(preset["zones"].items())) for preset in presets.load().values()}
+        self.assertEqual((len(sheets), results), (len(different), {"PASS"}))
         self.assertEqual(json.loads(self.check(self.good, "--json").stdout)["platform"], "shorts")
 
     def test_unknown_platform_is_refused(self):

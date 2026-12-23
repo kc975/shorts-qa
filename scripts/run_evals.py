@@ -24,7 +24,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SCENARIOS = ROOT / "evals" / "scenarios.json"
-SKILL_PARTS = ("SKILL.md", "LICENSE", "scripts", "references", "examples")
+SKILL_PARTS = ("SKILL.md", "LICENSE", "scripts", "platforms", "references", "examples")
 SKILL_FOLDERS = (".claude/skills/shorts-qa", ".agents/skills/shorts-qa")
 # The checker always calls ffprobe with these words, so counting them counts checker runs.
 CHECKER_CALL = "-protocol_whitelist file -show_format -show_streams -of json"

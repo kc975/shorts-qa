@@ -56,6 +56,8 @@ python3 scripts/check_short.py my-video.mp4 --platform tiktok --html
 
 `--platform` can be `shorts` (the default), `reels` or `tiktok`. It only moves the boxes; the checks stay the same. **The box positions are estimates.** They have not been compared with the real apps, which also change their layouts.
 
+Each app is one small file in [platforms](platforms/README.md), so [adding another one](CONTRIBUTING.md#add-a-platform-preset) needs no code.
+
 ## Check a whole folder
 
 ```bash
@@ -95,14 +97,14 @@ Download this folder and open a terminal inside it. Then copy the skill into **y
 
 ```bash
 DEST="/path/to/your-project/.claude/skills/shorts-qa"
-mkdir -p "$DEST" && cp -R SKILL.md LICENSE scripts references examples "$DEST"
+mkdir -p "$DEST" && cp -R SKILL.md LICENSE scripts platforms references examples "$DEST"
 ```
 
 **Codex and other assistants** (`.agents/skills/`):
 
 ```bash
 DEST="/path/to/your-project/.agents/skills/shorts-qa"
-mkdir -p "$DEST" && cp -R SKILL.md LICENSE scripts references examples "$DEST"
+mkdir -p "$DEST" && cp -R SKILL.md LICENSE scripts platforms references examples "$DEST"
 ```
 
 Then ask your assistant: *"Is this short ready to post? my-video.mp4"*

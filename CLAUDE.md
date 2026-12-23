@@ -8,6 +8,7 @@ A portable Agent Skill that checks vertical short videos (1080x1920) with a loca
 - Full test suite: `python3 -m unittest discover -s tests -v`
 - One group: `python3 -m unittest tests.test_check_short.SoundTests` (also `ReportTests`, `ShapeTests`, `BarTests`, `DarkSceneTests`, `MovementTests`)
 - Report groups: `tests.test_html_report.PlatformTests` and `HtmlTests`. Shared helpers are in `tests/helpers.py`.
+- App preset group: `tests.test_platforms.PresetTests` (about a second, no video tools needed).
 - Folder and comparison groups: `tests.test_compare.BatchTests`, `DiffTests` and `ModeTests`.
 - Groups use separate temporary folders, so they can run at the same time.
 - Awkward file groups: `tests.test_real_files.RotationTests`, `FileNameTests` and `BadFileTests`.
@@ -16,10 +17,10 @@ A portable Agent Skill that checks vertical short videos (1080x1920) with a loca
 - Validate the skill: `python3 scripts/validate_skill.py` (and `skills-ref validate .` only if already installed)
 
 ## Facts
-- `SKILL.md` is what assistants read. `scripts/check_short.py` checks videos. `scripts/html_report.py` builds its web page. `scripts/compare.py` handles folders and comparisons. `scripts/validate_skill.py` checks this folder. `scripts/run_evals.py` tests agents with `evals/scenarios.json`.
+- `SKILL.md` is what assistants read. `scripts/check_short.py` checks videos. `scripts/html_report.py` builds its web page. `scripts/presets.py` loads the app presets in `platforms/`. `scripts/compare.py` handles folders and comparisons. `scripts/validate_skill.py` checks this folder. `scripts/run_evals.py` tests agents with `evals/scenarios.json`.
 - Python 3.9+ standard library only. ffmpeg and ffprobe must be on the PATH.
 - Checker exit codes: 0 = PASS or WARN, 1 = FAIL, 2 = could not check.
-- The limits and safe zones at the top of the checker are estimates, not platform rules.
+- The limits at the top of the checker and the safe zones in `platforms/` are estimates, not platform rules.
 - `.github/workflows/ci.yml` runs the validator, tests and offline evals on GitHub.
 - Milestones are in `PLAN.md`, choices in `DECISIONS.md`, stuck items in `BLOCKERS.md`.
 

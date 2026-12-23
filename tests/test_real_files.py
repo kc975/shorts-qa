@@ -253,7 +253,7 @@ class BadFileTests(CheckerCase):
 
         with mock.patch.object(check_short, "run", broken_start):
             saved, failed = check_short.extract_frames(
-                "ffmpeg", self.good, {"index": 0}, 8, self.tmp / "early", check_short.SAFE_ZONES["shorts"], 6)
+                "ffmpeg", self.good, {"index": 0}, 8, self.tmp / "early", check_short.presets.load()["shorts"]["zones"], 6)
         self.assertEqual(failed, ["shorts-qa-1-start.jpg", check_short.SHEET_NAME])
         self.assertEqual(len(saved), 4)
 

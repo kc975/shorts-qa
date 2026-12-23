@@ -28,6 +28,10 @@
 - [x] Odd file names
 - [x] Clear errors for damaged, empty and wrong files
 
+## Open-source ready
+
+- [x] One JSON file per app in `platforms/`, checked automatically
+
 ## Still open
 
 - [ ] Try it on real videos and adjust the limits if needed
@@ -36,3 +40,4 @@
 - [ ] Run `skills-ref validate` (not installed)
 - [ ] Human review, then update the "pending" line in the README
 - [ ] Decide whether to publish on GitHub
+- [ ] When the repo goes public, make the `test` check required before merging to `main`. GitHub does not offer this for private repos on the free plan.
