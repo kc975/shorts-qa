@@ -4,7 +4,7 @@ description: "Checks a vertical short-form video (1080x1920, 9:16) on the local 
 license: MIT
 compatibility: Requires Python 3.9+ and ffmpeg (including ffprobe) on the PATH. No network access or API keys needed.
 metadata:
-  version: "0.3"
+  version: "1.0"
 ---
 
 # Shorts QA

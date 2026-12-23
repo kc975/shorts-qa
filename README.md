@@ -163,7 +163,7 @@ Then check a video from any folder:
 
 It takes the same options as the script. You still need ffmpeg, but no other Python packages come with it.
 
-**Coming in v1.0.0:** `pip install shorts-qa`, with no download step. It is not on PyPI yet, so don't run that before then.
+**Not on PyPI yet:** a plain `pip install shorts-qa` is planned for later, so use the steps above for now.
 
 ## Use the checker by itself
 
