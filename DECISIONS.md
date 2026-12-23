@@ -92,4 +92,5 @@ One line each: what was chosen, and why.
 
 - **The scripts stay in `scripts/`:** Agent Skills expect them there. Only an installed copy gets a `shorts_qa` package folder.
 - **Hatchling builds the package:** it can place single files, so the eval and skill-checking scripts are not installed. It is only used while building.
-- **A "Do Not Upload" label stops a release by accident:** PyPI refuses packages that carry it.
+- **A "Do Not Upload" label stops a PyPI upload by accident:** PyPI refuses packages that carry it.
+- **v1.0.0 is a GitHub release only:** the checks are ready to share, and PyPI can come later.

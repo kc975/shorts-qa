@@ -40,7 +40,7 @@ class PackagingTests(unittest.TestCase):
         self.assertNotIn("optional-dependencies", PROJECT)
 
     def test_it_cannot_be_uploaded_by_accident(self):
-        # Remove this test on purpose when v1.0.0 is released.
+        # Remove this test on purpose when it is ready for PyPI.
         self.assertIn('\n    "Private :: Do Not Upload",', PROJECT)
 
 
