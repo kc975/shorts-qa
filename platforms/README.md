@@ -16,19 +16,47 @@ Each JSON file here is one app. The file name is what people type after `--platf
 }
 ```
 
+The video shape is 1080x1920 unless you add your own. This one is for wide videos:
+
+```json
+{
+  "name": "Example Wide App",
+  "source": "Estimate. Not measured in the app.",
+  "size": {"width": 1920, "height": 1080},
+  "larger_ok": true,
+  "limits": {"max_duration": 3600, "max_shot": 15},
+  "zones": {
+    "controls": {"x": 0, "y": 0.86, "width": 1, "height": 0.14}
+  }
+}
+```
+
 ## Fields
 
 | Field | What to write |
 |---|---|
 | `name` | The app's name as people know it. It appears in the web page report. |
 | `source` | Where the numbers came from: the phone, app version and date. If you guessed, say "Estimate". |
-| `zones` | The areas the app covers. Use one or more of the three below, and leave out any the app doesn't have. |
+| `zones` | The areas the app covers. Use one or more of the four below, and leave out any the app doesn't have. |
+| `size` | Optional. The best size in pixels, which also sets the shape. Normally 1080x1920. |
+| `larger_ok` | Optional. Write `true` if the app shows bigger videos, such as 4K, in full quality. Normally `false`. |
+| `limits` | Optional. Only the limits that differ from the normal ones below. |
 
 | Zone | Colour | What it covers |
 |---|---|---|
 | `buttons` | Red | Like, comment and share buttons |
 | `caption` | Orange | Title, caption and account name |
 | `top` | Blue | Tabs and search |
+| `controls` | Purple | Player buttons and the play bar |
+
+| Limit, in seconds | Normally | What it does |
+|---|---|---|
+| `min_duration` | 3 | A shorter video fails |
+| `max_duration` | 180 | A longer video fails |
+| `max_silence` | 0.8 | Warns about silent gaps this long |
+| `max_static` | 4 | Warns when nothing moves for this long |
+| `max_black` | 1 | Warns when the picture is completely black for this long. An ending may be twice as long |
+| `max_shot` | 3 | Adds a note when shots are longer than this on average |
 
 Each zone is a box. All four numbers are shares of the picture from 0 to 1, so `0.25` means 25%:
 

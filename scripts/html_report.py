@@ -16,7 +16,7 @@ h1{font-size:24px;margin:0;overflow-wrap:anywhere}h2{font-size:18px;margin:36px 
 .top{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}
 .badge{font-weight:700;border:2px solid;border-radius:6px;padding:1px 10px;white-space:nowrap}
 .small{font-size:13px;padding:0 7px;border-width:1px}
-.PASS{color:var(--pass)}.WARN{color:var(--warn)}.FAIL{color:var(--fail)}.SKIP,.ERROR{color:var(--skip)}
+.PASS{color:var(--pass)}.WARN{color:var(--warn)}.FAIL{color:var(--fail)}.SKIP,.NOTE,.ERROR{color:var(--skip)}
 .soft{color:var(--soft)}p{margin:8px 0}
 .scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;background:var(--card)}
 th,td{text-align:left;vertical-align:top;padding:9px 12px;border-bottom:1px solid var(--line)}
@@ -24,6 +24,7 @@ th{font-size:13px;color:var(--soft)}td{overflow-wrap:anywhere}td.nowrap{white-sp
 ol.fixes{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px 16px 14px 40px;margin:0}
 .fixes li{margin:6px 0}
 .stills{display:grid;grid-template-columns:repeat(5,minmax(120px,1fr));gap:12px;overflow-x:auto}
+.stills.wide{grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr))}
 figure{margin:0}figcaption{font-size:13px;color:var(--soft);margin-top:4px}
 .still{position:relative}.still img{display:block;width:100%}
 .zone{position:absolute;border:2px solid;display:none}
@@ -33,12 +34,14 @@ figure{margin:0}figcaption{font-size:13px;color:var(--soft);margin-top:4px}
 .bar{position:relative;height:26px;background:var(--card);border:1px solid var(--line)}
 .bar span{position:absolute;top:0;bottom:0;min-width:2px}
 .shot{background:var(--shot)}.shot:nth-child(even){background:var(--shot2)}
-.silent{background:var(--fail)}.frozen{background:var(--warn)}
+.silent{background:var(--fail)}.frozen{background:var(--warn)}.dark{background:var(--ink)}
 .unscanned{background:repeating-linear-gradient(45deg,var(--line) 0 5px,transparent 5px 10px)}
 .ends{display:flex;justify-content:space-between;font-size:13px;color:var(--soft)}
 @media(max-width:600px){.track{grid-template-columns:1fr;gap:3px}}
 """
-ZONE_LABELS = {"buttons": "like and share buttons", "caption": "title and caption", "top": "tabs and search"}
+MAX_NOTES = 10  # silent or still stretches to list under the timeline
+ZONE_LABELS = {"buttons": "like and share buttons", "caption": "title and caption", "top": "tabs and search",
+               "controls": "player buttons and the play bar"}
 
 
 def page(title, body):
@@ -89,13 +92,18 @@ def timeline(report):
         marks = "".join(block(kind, a, b, total, f"{a:.2f}s to {b:.2f}s") for a, b in pairs)
         return f'<div class="track"><div>{name}</div><div class="bar">{marks}{rest}</div></div>'
 
-    notes = [f"<li>{label}: {a:.2f}s to {b:.2f}s</li>" for label, pairs in
-             (("Silent", data["dead_air"].get("gaps", [])), ("Frozen", data["frozen_picture"]["stretches"]))
-             for a, b in pairs]
+    notes = []
+    for label, pairs in (("Silent", data["dead_air"].get("gaps", [])), ("Frozen", data["frozen_picture"]["stretches"]),
+                         ("Black", data["black_scenes"]["stretches"]), ("Glitch", data["glitches"]["stretches"])):
+        notes += [f"<li>{label}: {a:.2f}s to {b:.2f}s</li>" for a, b in pairs[:MAX_NOTES]]
+        if len(pairs) > MAX_NOTES:
+            notes.append(f"<li>{label}: {len(pairs) - MAX_NOTES} more, marked on the timeline</li>")
     return ("<h2>Timeline</h2>"
             f'<div class="track"><div>Shots</div><div class="bar">{shots}{rest}</div></div>'
             + row("Silent", "silent", data["dead_air"].get("gaps", []), "dead_air")
             + row("Frozen", "frozen", data["frozen_picture"]["stretches"], "frozen_picture")
+            + "".join(row(name, "dark", data[check]["stretches"], check)
+                      for name, check in (("Black", "black_scenes"), ("Glitch", "glitches")) if data[check]["stretches"])
             + f'<div class="track"><div></div><div class="ends"><span>0s</span><span>{total:.2f}s</span></div></div>'
             + (f"<ul>{''.join(notes)}</ul>" if notes else "")
             + '<p class="soft">Each colour change in the top row is an estimated cut.'
@@ -118,14 +126,14 @@ def stills_section(stills, platform, colors):
     return ('<h2>Frames and safe zones</h2><input type="checkbox" id="zones" checked>'
             f' <label for="zones">Show areas that {escape(platform["name"])} may cover</label>{keys}'
             '<p class="soft">Look for text or faces inside the boxes. Their positions are estimates.</p>'
-            f'<div class="stills">{figures}</div>')
+            f'<div class="stills{" wide" if platform["size"][0] > platform["size"][1] else ""}">{figures}</div>')
 
 
 def video_page(report, stills, platform, colors):
     checks = {item["id"]: item for item in report["checks"]}
     size, sound = checks["resolution"]["data"], checks["loudness"]["data"]
     facts = [f"{size['width']}x{size['height']}", f"{checks['duration']['data']['seconds']:.2f}s",
-             f"average sound {sound['mean_db']:.1f} dB" if sound else "no sound measured",
+             f"sound {sound['lufs']:.1f} LUFS" if sound.get("lufs") is not None else "no sound measured",
              f"safe zones for {platform['name']}"]
     todo = sorted((i for i in report["checks"] if i["fix"]), key=lambda i: i["status"] != "FAIL")
     fixes = "".join(f"<li>{badge(i['status'], True)} <strong>{escape(i['name'])}:</strong> {escape(i['fix'])}</li>"

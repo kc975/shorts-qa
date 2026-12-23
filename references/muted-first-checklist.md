@@ -2,7 +2,9 @@
 
 Use this when the checker did not FAIL. Question: would someone scrolling with the sound off understand this video and keep watching?
 
-Answer each line **yes**, **no** or **can't tell from stills**. For every "no", name the frame or timestamp and suggest one fix.
+For `--platform youtube`, most people have the sound on and chose to watch. Skip "on mute" and the 1.5 to 3 second shot target there, and still check the hook, framing, text and ending.
+
+Answer each line **yes**, **no**, **can't tell from stills** or **doesn't apply**. For every "no", name the frame or timestamp and suggest one fix.
 
 ## Hook (first 2 seconds)
 - [ ] The subject is clear right away, with no black frame, blank frame or slow logo.
@@ -14,7 +16,7 @@ Answer each line **yes**, **no** or **can't tell from stills**. For every "no", 
 - [ ] The subject is large enough to follow on a phone.
 
 ## Text and safe zone (use the contact sheet)
-- [ ] No important text or face is inside a red, orange or blue box.
+- [ ] No important text or face is inside a coloured box.
 - [ ] Text stands out from the background and can be read at a glance.
 - [ ] Important speech or sounds also appear as text or a visible action.
 
@@ -24,7 +26,7 @@ Answer each line **yes**, **no** or **can't tell from stills**. For every "no", 
 - [ ] Every silent gap the checker listed is there on purpose.
 
 ## Story and ending
-- [ ] Each frame shows something new, so the story is moving forward.
+- [ ] Each frame shows something new, or stays on purpose, such as a tutorial step people need time to follow.
 - [ ] The result or payoff is visible, not only spoken.
 - [ ] The video does not end on an accidental black or half-faded frame.
 

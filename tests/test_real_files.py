@@ -35,6 +35,31 @@ class RotationTests(CheckerCase):
         """Make a clip with a red band that should end up on top, and a blue one at the bottom."""
         return self.make(name, size, video=f"{CUTS},drawbox={red}:color=red:t=fill,drawbox={blue}:color=blue:t=fill")
 
+    def turned(self, stored, turn, name):
+        """Copy a clip with a note to turn it by this much, anticlockwise."""
+        path = self.tmp / name
+        try:
+            ffmpeg("-display_rotation", turn, "-i", stored, "-c", "copy", path)
+            return path
+        except subprocess.CalledProcessError:  # older than ffmpeg 6, which only knows the "rotate" way
+            for value in (turn, -turn % 360):
+                ffmpeg("-i", stored, "-c", "copy", "-metadata:s:v", f"rotate={value}", path)
+                info = subprocess.run(["ffprobe", "-v", "error", "-show_streams", "-of", "json", str(path)],
+                                      capture_output=True, text=True, check=True).stdout
+                sides = [side for stream in json.loads(info)["streams"] for side in stream.get("side_data_list", [])]
+                if [round(float(side["rotation"])) % 360 for side in sides if "rotation" in side] == [turn]:
+                    return path
+        self.fail(f"could not make a clip turned by {turn}")
+
+    def tagged(self, stored, turn, name):
+        """Copy a clip with only the old text tag. Some versions refuse to write it, so it is renamed afterwards."""
+        path = self.tmp / name
+        ffmpeg("-i", stored, "-c", "copy", "-write_crc32", "0", "-metadata:s:v", f"ROTATX={turn}", path)
+        data = path.read_bytes()
+        self.assertEqual(data.count(b"ROTATX"), 1)
+        path.write_bytes(data.replace(b"ROTATX", b"ROTATE"))
+        return path
+
     def assert_upright(self, size=(1080, 1920)):
         for frame in FRAMES:
             path = self.tmp / "frames" / frame
@@ -55,9 +80,8 @@ class RotationTests(CheckerCase):
         for turn, size, red, blue in ((90, "1920x1080", self.RIGHT, self.LEFT), (270, "1920x1080", self.LEFT, self.RIGHT),
                                       (180, "1080x1920", self.BOTTOM, self.TOP)):
             with self.subTest(turn=turn):
-                stored, turned = self.banded(f"stored{turn}.mp4", size, red, blue), self.tmp / f"turned{turn}.mp4"
-                ffmpeg("-display_rotation", turn, "-i", stored, "-c", "copy", turned)
-                data = self.assert_checks(turned, "PASS")
+                stored = self.banded(f"stored{turn}.mp4", size, red, blue)
+                data = self.assert_checks(self.turned(stored, turn, f"turned{turn}.mp4"), "PASS")
                 self.assertEqual(data["resolution"], {"width": 1080, "height": 1920})
                 self.assert_upright()
 
@@ -67,23 +91,17 @@ class RotationTests(CheckerCase):
                                       (180, "1080x1920", self.BOTTOM, self.TOP)):
             with self.subTest(turn=turn):
                 stored = self.banded(f"plain{turn}.mp4", size, red, blue)
-                tagged = self.tmp / f"tagged{turn}.mkv"
-                ffmpeg("-i", stored, "-c", "copy", "-metadata:s:v", f"rotate={turn}", tagged)
-                self.assert_checks(tagged, "PASS")
+                self.assert_checks(self.tagged(stored, turn, f"tagged{turn}.mkv"), "PASS")
                 self.assert_upright()
 
     def test_bars_are_measured_after_turning(self):
         # Bars at the sides of the stored picture are at the top and bottom for the viewer.
         stored = self.make("side_bars.mp4", "1920x1080", video=f"{CUTS},scale=608:1080,pad=1920:1080:-1:-1:black,setsar=1")
-        tagged = self.tmp / "side_bars.mkv"
-        ffmpeg("-i", stored, "-c", "copy", "-metadata:s:v", "rotate=90", tagged)
-        data = self.assert_checks(tagged, "FAIL", black_bars="FAIL")
+        data = self.assert_checks(self.tagged(stored, 90, "side_bars.mkv"), "FAIL", black_bars="FAIL")
         self.assertEqual(data["black_bars"]["side"], "top and bottom")
 
     def test_vertical_file_shown_sideways_fails(self):
-        turned = self.tmp / "lying.mp4"
-        ffmpeg("-display_rotation", "90", "-i", self.good, "-c", "copy", turned)
-        self.assert_checks(turned, "FAIL", resolution="FAIL", aspect_ratio="FAIL")
+        self.assert_checks(self.turned(self.good, 90, "lying.mp4"), "FAIL", resolution="FAIL", aspect_ratio="FAIL")
 
     def test_odd_rotation_values_do_not_crash(self):
         for value in ("sideways", "", None, "nan", "inf"):
@@ -165,7 +183,7 @@ class FileNameTests(CheckerCase):
         folder = self.tmp / "secret%d"
         with mock.patch.object(check_short, "run", spy):
             check_short.check(self.good, folder, args)
-            self.assertEqual(len(check_short.small_stills("ffmpeg", folder)), 5)
+            self.assertEqual(len(check_short.small_stills("ffmpeg", folder, (1080, 1920))), 5)
         self.assertFalse([word for word in seen if "secret" in word])
 
     def test_name_that_is_not_valid_text(self):
@@ -224,8 +242,11 @@ class BadFileTests(CheckerCase):
     def test_still_ending_in_a_healthy_file_is_not_called_cut_off(self):
         # Screen recordings can hold one last picture for a while instead of repeating it.
         short, held = self.tmp / "short.mp4", self.tmp / "held.mp4"
-        ffmpeg("-i", self.good, "-vf", "select='lt(t,6)'", "-fps_mode", "vfr", "-c:v", "mpeg4", "-q:v", "3", short)
-        ffmpeg("-i", short, "-c", "copy", "-bsf:v", r"setts=duration=if(gte(PTS*TB\,5.85)\,2.1/TB\,DURATION)", held)
+        ffmpeg("-i", self.good, "-vf", "trim=end=6", "-c:v", "mpeg4", "-q:v", "3", short)
+        try:
+            ffmpeg("-i", short, "-c", "copy", "-bsf:v", r"setts=duration=if(gte(PTS*TB\,5.85)\,2.1/TB\,DURATION)", held)
+        except subprocess.CalledProcessError:
+            self.skipTest("this ffmpeg is too old to make the sample video")
         report = json.loads(self.check(held, "--json").stdout)
         duration = next(c for c in report["checks"] if c["id"] == "duration")
         self.assertEqual(duration["status"], "PASS", duration)
@@ -256,6 +277,22 @@ class BadFileTests(CheckerCase):
                 "ffmpeg", self.good, {"index": 0}, 8, self.tmp / "early", check_short.presets.load()["shorts"]["zones"], 6)
         self.assertEqual(failed, ["shorts-qa-1-start.jpg", check_short.SHEET_NAME])
         self.assertEqual(len(saved), 4)
+
+    def test_another_run_clearing_the_folder_is_not_a_failure(self):
+        # Two checks at once can share a pictures folder, and each one clears the old pictures first.
+        real, folder = check_short.run, self.tmp / "shared"
+
+        def cleared_midway(command, **options):
+            result = real(command, **options)
+            for picture in folder.glob("shorts-qa-*"):
+                picture.unlink()
+            return result
+
+        with mock.patch.object(check_short, "run", cleared_midway):
+            saved, failed = check_short.extract_frames(
+                "ffmpeg", self.good, {"index": 0}, 8, folder, check_short.presets.load()["shorts"], None)
+        self.assertEqual((len(saved), failed), (6, []))
+        self.assertEqual(list(folder.glob(".*")), [], "the private folder must be removed")
 
     def test_hidden_footage_in_a_trimmed_video_does_not_count(self):
         # Editors can trim without re-exporting. The file then keeps earlier pictures that nobody sees.

@@ -16,9 +16,9 @@ import presets  # noqa: E402
 
 
 class PlatformTests(CheckerCase):
-    def test_each_platform_draws_its_own_sheet_but_judges_the_same(self):
+    def test_each_vertical_app_draws_its_own_sheet_but_judges_the_same(self):
         sheets = {}
-        for platform in presets.load():
+        for platform in (name for name, app in presets.load().items() if app["size"] == (1080, 1920)):
             report = json.loads(self.check(self.good, "--json", "--platform", platform).stdout)
             self.assertEqual(report["platform"], platform)
             self.assertEqual(report["result"], "PASS")
@@ -26,6 +26,12 @@ class PlatformTests(CheckerCase):
         # Only these three have to look different. Other apps may have nearly the same boxes.
         self.assertEqual(len({sheets[name] for name in ("shorts", "reels", "tiktok")}), 3)
         self.assertEqual(json.loads(self.check(self.good, "--json").stdout)["platform"], "shorts")
+
+    def test_wide_page_uses_bigger_pictures_and_names_the_player_zone(self):
+        self.assert_output(self.check(self.make("wide.mp4", "1920x1080"), "--html", "--platform", "youtube"), 0)
+        text = (self.tmp / "frames" / "shorts-qa-report.html").read_text(encoding="utf-8")
+        self.assertIn('<div class="stills wide">', text)
+        self.assertIn("player buttons and the play bar", text)
 
     def test_unknown_platform_is_refused(self):
         self.assert_output(self.check(self.good, "--platform", "other"), 2, "invalid choice")
@@ -41,6 +47,15 @@ class HtmlTests(CheckerCase):
         self.assertTrue(all(s.startswith("data:image/jpeg;base64,") for s in re.findall(r'src="([^"]*)"', text)))
         return text
 
+    def test_a_glitch_is_marked_on_the_timeline(self):
+        strip = "drawbox=x=0:y=1580:w=1080:h=340:color=0x161616:t=fill:enable='between(t,2,3.5)'"
+        video = self.make("strip.mp4", video=strip, seconds=6,
+                          picture="testsrc2=size=1080x1920:rate=30:duration=6,eq=brightness=0.3")
+        self.assert_output(self.check(video, "--html"), 0)
+        text = self.read(self.tmp / "frames" / "shorts-qa-report.html")
+        self.assertIn("<div>Glitch</div>", text)
+        self.assertIn("<li>Glitch: 2.00s to 3.5", text)
+
     def test_page_matches_the_json_report(self):
         video = self.make("a&b <i>.mp4", video="loop=loop=-1:size=1,trim=end=8",
                           sound="volume=enable='between(t,3,5)':volume=0")
@@ -51,7 +66,7 @@ class HtmlTests(CheckerCase):
         self.assertNotIn("<i>", text)
         self.assertEqual(text.count("data:image/jpeg"), 5)
         self.assertEqual({c["id"] for c in report["checks"] if c["fix"]},
-                         {"dead_air", "cut_pacing", "frozen_picture"})
+                         {"dead_air", "frozen_picture"})
         for item in report["checks"]:
             self.assertIn(item["detail"], text)
             self.assertIn(item["fix"] or "", text)

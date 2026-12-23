@@ -9,10 +9,12 @@ shorts-qa report: sample-pass.mp4
 [PASS] Duration: 10.00s (allowed 3s to 180s)
 [PASS] Black bars: no steady black bars found
 [PASS] Audio track: found
-[PASS] Loudness: average -21.1 dB, peak -12.0 dB
+[PASS] Loudness: -14.8 LUFS, peak -9.0 dB
 [PASS] Dead air: no silent gap of 0.8s or more
 [PASS] Cut pacing: about 2.0s per shot, 4 cuts found (slow above 3s)
+[PASS] Black scenes: no black stretch of 1s or more
 [PASS] Frozen picture: no still stretch of 4s or more
+[PASS] Glitches: no one-sided strip or flickering black block found
 [PASS] Key frames: 5 stills and 1 safe-zone sheet saved
 RESULT: PASS
 ```
