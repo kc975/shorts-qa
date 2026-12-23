@@ -43,10 +43,10 @@ What was built in each version, as written at the time, is in [docs/history](doc
 - [x] See the GitHub Actions file run for the first time
 - [ ] Run `skills-ref validate` (not installed)
 - [x] Human review, then update the "pending" line in the README
-- [ ] Decide when to make the GitHub repo public
-- [ ] Fix a rare case: if the picture starts a few seconds after the sound, some file types can lose their later stills and FAIL
+- [x] Make the GitHub repo public
+- [ ] Fix a rare case: if the picture starts a few seconds after the sound, some file types can lose some of their stills and FAIL
 - [ ] v1.0.0 on PyPI: check that the name is free, remove the "Do Not Upload" line, add the project link, and make the README links work there
-- [ ] When the repo goes public, make the `test` check required before merging to `main`. GitHub does not offer this for private repos on the free plan.
+- [x] Make the `test` check required before merging to `main`
 
 ## Ideas for later
 
