@@ -35,4 +35,4 @@ Each zone is a box. All four numbers are shares of the picture from 0 to 1, so `
 - `x` is how far the box starts from the left edge, and `y` is how far it starts from the top.
 - `width` and `height` are its size, at least `0.01` each. The box must stay inside the picture.
 
-To add an app, follow the steps in [CONTRIBUTING.md](../CONTRIBUTING.md#add-a-platform-preset).
+To add an app, follow the steps in [CONTRIBUTING.md](https://github.com/kc975/shorts-qa/blob/main/CONTRIBUTING.md#add-a-platform-preset).
