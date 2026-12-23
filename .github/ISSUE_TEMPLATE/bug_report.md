@@ -25,5 +25,6 @@ Remove private file names and folder paths first. Please don't attach a private 
 **Your setup**
 
 - Computer (macOS, Linux or Windows):
+- shorts-qa version (`python3 scripts/check_short.py --version`):
 - `python3 --version`:
 - First line of `ffmpeg -version`:

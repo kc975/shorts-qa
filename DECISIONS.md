@@ -88,6 +88,11 @@ One line each: what was chosen, and why.
 - **The numbers are written twice, in the file and in the tests:** it catches typing slips and shows reviewers every change.
 - **Every preset must say where its numbers came from:** guesses are allowed, but they have to be labelled.
 
+## First run
+
+- **The printed report path is the one you typed, never a full path:** it opens from where you are, and does not show private folder names. A full path you typed yourself is cut to the file name.
+- **A missing ffmpeg error shows one install command for your computer:** a download page alone leaves people guessing. The same commands are in the README, and a test keeps them matching.
+
 ## Packaging
 
 - **The scripts stay in `scripts/`:** Agent Skills expect them there. Only an installed copy gets a `shorts_qa` package folder.

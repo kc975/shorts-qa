@@ -4,7 +4,7 @@ description: "Checks a vertical short-form video (1080x1920, 9:16) on the local 
 license: MIT
 compatibility: Requires Python 3.9+ and ffmpeg (including ffprobe) on the PATH. No network access or API keys needed.
 metadata:
-  version: "1.0"
+  version: "1.1"
 ---
 
 # Shorts QA
@@ -103,5 +103,6 @@ Pass `--platform shorts`, `reels` or `tiktok` to match where the video will be p
 | `--bar-check MODE` | `auto` | `strict` fails uncertain dark edges too. `off` skips the check. |
 | `--min-bar PERCENT` | 3 | Ignore bars thinner than this share of the picture. |
 | `--allow-silent` | off | Accept a video with no audio track or an effectively mute one. |
+| `--version` | | Print the version and stop. |
 
 Sample reports: [PASS](examples/pass-report.md), [FAIL](examples/fail-report.md).

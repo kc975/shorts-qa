@@ -12,7 +12,7 @@ It finds technical problems such as black bars, silent gaps, slow pacing and fro
 
 ## Quick start
 
-You need Python 3.9 or newer and [ffmpeg](https://ffmpeg.org/download.html).
+You need Python 3.9 or newer and ffmpeg, a free video tool. If you don't have ffmpeg, [install it with one command](#what-you-need).
 
 ```bash
 git clone https://github.com/kc975/shorts-qa.git
@@ -118,7 +118,15 @@ More limits to know about:
 ## What you need
 
 - Python 3.9 or newer
-- [ffmpeg](https://ffmpeg.org/download.html), a free video tool (it includes `ffprobe`)
+- ffmpeg, a free video tool (it includes `ffprobe`)
+
+| Computer | Command to install ffmpeg |
+|---|---|
+| Mac with [Homebrew](https://brew.sh) | `brew install ffmpeg` |
+| Ubuntu or Debian | `sudo apt install ffmpeg` |
+| Windows | `winget install Gyan.FFmpeg` |
+
+For anything else, see the [ffmpeg download page](https://ffmpeg.org/download.html).
 
 GitHub runs the automatic tests on Linux, and they are also run by hand on macOS. It has not been tried on Windows.
 
@@ -172,6 +180,14 @@ python3 scripts/check_short.py my-video.mp4
 ```
 
 It ends with `RESULT: PASS`, `WARN` or `FAIL`, and saves the pictures in a `shorts-qa-frames` folder. Add `--json` for output that other programs can read, or `--help` to see every option. See a full sample [PASS](examples/pass-report.md) and [FAIL](examples/fail-report.md).
+
+**In your own scripts:** the exit code tells you what happened.
+
+| Exit code | Meaning |
+|---|---|
+| 0 | PASS or WARN |
+| 1 | FAIL: at least one check failed |
+| 2 | The video could not be checked, or an option was wrong |
 
 ## Test it
 
