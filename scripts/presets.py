@@ -7,8 +7,13 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 # pip puts the presets next to this file. In the skill folder they are one level up.
 FOLDER = HERE / "platforms" if (HERE / "platforms").is_dir() else HERE.parent / "platforms"
-ZONE_COLORS = {"buttons": "red", "caption": "orange", "top": "dodgerblue"}
-FIELDS = {"name", "source", "zones"}
+ZONE_COLORS = {"buttons": "red", "caption": "orange", "top": "dodgerblue", "controls": "mediumpurple"}
+NEEDED = ("name", "source", "zones")
+OPTIONAL = ("size", "larger_ok", "limits")
+SIZE = {"width": 1080, "height": 1920}  # used by every preset that does not set its own
+SIZE_RANGE = (240, 8192)
+# Used for every limit a preset does not set. Starting points, not platform rules.
+LIMITS = {"min_duration": 3, "max_duration": 180, "max_silence": 0.8, "max_static": 4.0, "max_black": 1.0, "max_shot": 3.0}
 SIDES = ("x", "y", "width", "height")
 MIN_SIDE = 0.01  # ffmpeg can turn a thinner box into a full-width one
 
@@ -43,22 +48,49 @@ def read_box(zone, box):
     return x, y, width, height
 
 
+def read_size(size):
+    """Return (width, height), or raise ValueError."""
+    low, high = SIZE_RANGE
+    if (not isinstance(size, dict) or set(size) != set(SIZE)
+            or any(type(side) is not int or side % 2 or not low <= side <= high for side in size.values())):
+        raise ValueError(f"'size' needs exactly width and height, as even whole numbers from {low} to {high}")
+    return size["width"], size["height"]
+
+
+def read_limits(limits):
+    """Return every limit, using the normal one where the preset does not set its own, or raise ValueError."""
+    if not isinstance(limits, dict) or not set(limits) <= set(LIMITS):
+        raise ValueError(f"'limits' can only have {', '.join(LIMITS)}")
+    for name, value in limits.items():
+        if type(value) not in (int, float) or not 0 < value < float("inf"):
+            raise ValueError(f"'{name}' in 'limits' must be a number of seconds above 0")
+    limits = {**LIMITS, **limits}
+    if limits["min_duration"] > limits["max_duration"]:
+        raise ValueError("'min_duration' cannot be larger than 'max_duration'")
+    return limits
+
+
 def read(path):
-    """Return {"name", "source", "zones"} from one file, or raise ValueError."""
+    """Return one file as a dictionary with every field filled in, or raise ValueError."""
     if not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*\.json", path.name):
         raise ValueError("the file name may only use lowercase letters, numbers and single hyphens before .json")
     try:
         preset = json.loads(path.read_text(encoding="utf-8-sig"), object_pairs_hook=no_repeats)
     except (ValueError, RecursionError) as error:
         raise ValueError(f"this is not valid JSON ({error})")
-    if not isinstance(preset, dict) or set(preset) != FIELDS:
-        raise ValueError(f"it needs exactly these fields: {', '.join(sorted(FIELDS))}")
+    if not isinstance(preset, dict) or not set(NEEDED) <= set(preset) <= {*NEEDED, *OPTIONAL}:
+        raise ValueError(f"it needs these fields: {', '.join(NEEDED)}. It can also have: {', '.join(OPTIONAL)}")
     for field in ("name", "source"):
         if not isinstance(preset[field], str) or not preset[field].strip():
             raise ValueError(f"'{field}' must be text")
     if not isinstance(preset["zones"], dict) or not preset["zones"]:
         raise ValueError("'zones' needs at least one zone")
-    return {**preset, "zones": {zone: read_box(zone, box) for zone, box in preset["zones"].items()}}
+    if type(preset.get("larger_ok", False)) is not bool:
+        raise ValueError("'larger_ok' must be true or false")
+    return {"name": preset["name"], "source": preset["source"],
+            "zones": {zone: read_box(zone, box) for zone, box in preset["zones"].items()},
+            "size": read_size(preset.get("size", SIZE)), "larger_ok": preset.get("larger_ok", False),
+            "limits": read_limits(preset.get("limits", {}))}
 
 
 @functools.lru_cache(maxsize=None)

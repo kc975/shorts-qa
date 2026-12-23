@@ -35,6 +35,25 @@ What was built in each version, as written at the time, is in [docs/history](doc
 - [x] One JSON file per app in `platforms/`, checked automatically
 - [x] `pip install .` gives a `shorts-qa` command
 
+## v1.2: other video shapes
+
+- [x] Presets can set their own shape and limits
+- [x] `youtube` (wide) and `square` presets
+- [x] Suggest the right app when the shape is wrong
+- [x] Black scenes, very quiet sound, and sound with no picture
+- [x] Notes for things that are not problems
+
+## v1.2: short glitches
+
+- [x] Warn about a one-sided dark strip or a flickering black block
+- [x] Stop two checks in one folder from failing a good video
+
+## v1.2: taste review
+
+- [x] A guide for an optional review by a model that can hear
+- [x] Score it on made-up clips with known faults (two models, 10 of 10 each, one run per clip, before the voice question changed)
+- [ ] Score it again on harder clips, where the faults are small
+
 ## Still open
 
 - [x] Try it on real exported vertical video and adjust the limits (black endings, flashes, sound that outlasts the picture, slow pacing)

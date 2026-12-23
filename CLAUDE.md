@@ -1,12 +1,12 @@
 # shorts-qa
 
-A portable Agent Skill that checks vertical short videos (1080x1920) with a local ffmpeg script before anyone pays for AI video review.
+A portable Agent Skill that checks videos (vertical, wide or square) with a local ffmpeg script before anyone pays for AI video review.
 
 ## Commands
 - Check a video: `python3 scripts/check_short.py VIDEO`
 - Check a folder: `--batch FOLDER`. Compare versions: `--diff OLD NEW`.
 - Full test suite: `python3 -m unittest discover -s tests -v`
-- One group: `python3 -m unittest tests.test_check_short.SoundTests` (also `ReportTests`, `ShapeTests`, `BarTests`, `DarkSceneTests`, `MovementTests`, `BlackEndingTests`)
+- One group: `python3 -m unittest tests.test_check_short.SoundTests` (also `ReportTests`, `ShapeTests`, `PresetShapeTests`, `BarTests`, `DarkSceneTests`, `MovementTests`, `BlackEndingTests`, `BlackSceneTests`, `GlitchTests`)
 - Report groups: `tests.test_html_report.PlatformTests` and `HtmlTests`. Shared helpers are in `tests/helpers.py`.
 - App preset group: `tests.test_platforms.PresetTests` (about a second, no video tools needed).
 - Packaging group: `tests.test_packaging.PackagingTests` (no internet needed).
@@ -21,7 +21,8 @@ A portable Agent Skill that checks vertical short videos (1080x1920) with a loca
 - `SKILL.md` is what assistants read. `scripts/check_short.py` checks videos. `scripts/html_report.py` builds its web page. `scripts/presets.py` loads the app presets in `platforms/`. `scripts/compare.py` handles folders and comparisons. `scripts/validate_skill.py` checks this folder. `scripts/run_evals.py` tests agents with `evals/scenarios.json`.
 - Python 3.9+ standard library only. ffmpeg and ffprobe must be on the PATH.
 - Checker exit codes: 0 = PASS or WARN, 1 = FAIL, 2 = could not check.
-- The limits at the top of the checker and the safe zones in `platforms/` are estimates, not platform rules.
+- `references/muted-first-checklist.md` is the review on mute. `references/taste-review.md` is the optional review by an AI model that can hear; it is only instructions, with no script.
+- The limits in the checker and in `scripts/presets.py`, and everything in `platforms/`, are estimates, not platform rules.
 - `pyproject.toml` lets `pip install .` make a `shorts-qa` command from the same scripts. A new script that the checker imports must be listed there too.
 - `.github/workflows/ci.yml` runs the validator, tests, a pip install and the offline evals on GitHub.
 - Milestones are in `PLAN.md`, choices in `DECISIONS.md`, stuck items in `BLOCKERS.md`.

@@ -42,7 +42,7 @@ class ValidatorTests(unittest.TestCase):
 
     def test_broken_app_preset(self):
         (self.copy / "platforms" / "app.json").write_text("{}")
-        self.assert_problem("platforms/app.json: it needs exactly these fields")
+        self.assert_problem("platforms/app.json: it needs these fields")
 
     def test_install_commands_copy_every_part(self):
         commands = re.findall(r"cp -R (.+) \"\$DEST\"", (ROOT / "README.md").read_text(encoding="utf-8"))

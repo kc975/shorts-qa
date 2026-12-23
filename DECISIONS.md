@@ -17,13 +17,13 @@ One line each: what was chosen, and why.
 ## v0.2
 
 - **WARN exits with 0, like PASS:** a warning may be a creative choice, so it should not block anything on its own.
-- **Bars, mute sound and missing sound FAIL; gaps, distortion, pacing and still shots WARN:** the first group is almost always a mistake, the second may be deliberate.
+- **Bars, mute sound and missing sound FAIL; gaps, distortion, black scenes and still shots WARN:** the first group is almost always a mistake, the second may be deliberate.
 - **A bar must sit on two opposite sides and hold still:** this reduces false alarms from dark scenes, but a plain black background can still be flagged.
 - **Silence means quieter than -40 dB:** real recordings have faint room noise, so waiting for perfect silence would miss gaps.
 - **Audio that ends early counts as dead air:** the viewer hears silence either way.
 - **A cut needs a score of 0.2 or more:** at 0.3, test cuts inside black bars were missed.
 - **"Few cuts" and "nothing moves" are separate checks:** one long moving shot is not a frozen picture.
-- **Shots that average more than 3 seconds get a warning:** the first version showed a 3-second target but only warned above 4, so a slow video could pass while missing the target on its own label. The rounded number on screen is the one that is judged. `--max-static` now only covers frozen pictures.
+- **Shots that average more than 3 seconds are pointed out (a warning until v1.2, now a note):** the first version showed a 3-second target but only warned above 4, so a slow video could pass while missing the target on its own label. The rounded number on screen is the one that is judged. `--max-static` now only covers frozen pictures.
 - **`--allow-silent` also covers a nearly mute track:** both mean the silence is on purpose.
 - **Checks that can't run say SKIP:** they should never look like a PASS.
 - **Safe zones are approximate:** platform layouts were not looked up (no network), and they differ by app.
@@ -40,7 +40,7 @@ One line each: what was chosen, and why.
 - **`--bar-check strict` keeps the old, tougher behaviour:** useful for people who never use black backgrounds.
 - **Reports list every changed limit:** otherwise switching a check off would be an invisible way to pass.
 - **Safe zones differ by app but are labelled estimates:** they were not looked up (no network) or measured, so no source is claimed.
-- **`--platform` only moves the boxes:** length limits and other checks stay the same, so results are easy to compare.
+- **`--platform` only moves the boxes:** length limits and other checks stay the same, so results are easy to compare. (Changed in v1.2: see "Video shapes".)
 - **A blue zone was added at the top:** apps often put tabs or search there.
 - **`--html` is a plain switch and `--report-html` takes the file name:** otherwise `--html video.mp4` could swallow the video's name.
 - **The web page has no JavaScript:** a checkbox and hover labels are enough, and the page blocks all outside loading.
@@ -70,7 +70,7 @@ One line each: what was chosen, and why.
 ## Real-world files
 
 - **A 9:16 video at another size gets a WARN if it is at least 720 pixels wide:** the shape is right, so it can be posted, but it may look soft. Below 720 it still fails.
-- **Larger sizes such as 2160x3840 also get a WARN:** apps usually show less, but nothing is broken.
+- **Larger sizes such as 2160x3840 get a NOTE:** apps usually show less, but nothing is broken. It was a WARN until v1.2.
 - **ffmpeg turns rotated clips upright, except for the older text-only `rotate` tag:** ffmpeg ignores that one, so the checker turns the picture itself. Some players ignore the tag too.
 - **A sound track with nothing in it counts as no sound track:** viewers hear the same thing.
 - **A cut-off video is a FAIL, not an ERROR:** the first part was still measured. It needs two signs: ffmpeg reports damage, and the picture stops over half a second early.
@@ -92,6 +92,62 @@ One line each: what was chosen, and why.
 
 - **The printed report path is the one you typed, never a full path:** it opens from where you are, and does not show private folder names. A full path you typed yourself is cut to the file name.
 - **A missing ffmpeg error shows one install command for your computer:** a download page alone leaves people guessing. The same commands are in the README, and a test keeps them matching.
+
+## Video shapes
+
+- **A preset can set its own shape and limits:** a wide video could never pass before, and new shapes should not need new code.
+- **Presets that set nothing keep the old behaviour exactly:** results for Shorts, Reels and TikTok must not move.
+- **`youtube` has looser limits:** a normal YouTube video has longer shots, pauses and still parts. With the vertical limits, almost every one would get warnings.
+- **`youtube` stops at an hour:** that is the longest that was tried. A made-up 1080p video of that length took about 3 minutes and 640 MB of memory on one Mac. `--max-duration` raises the limit.
+- **Reports list the first 10 silent or still stretches and count the rest:** a long video can have dozens. The JSON always has them all.
+- **A size above 1920x1080 passes for `youtube` only:** YouTube's own help page recommends sizes up to 4K and beyond.
+- **A wrong shape suggests other apps, but never switches by itself:** guessing the app from the shape would hide real export mistakes.
+- **Wide frames are stacked on the sheet:** five side by side would be too small to read.
+
+## Black scenes, quiet sound and notes
+
+A private test of 30 clips found three misses: a black scene in the middle, a picture that ended before the sound, and very quiet sound. The limits below come from common practice, not from those clips.
+
+- **A black scene of 1 second gets a WARN:** quick fades last about half a second, and some delivery checks only look for 2 seconds or more. Normal YouTube uses 2, and an ending may be twice as long, because fading out is normal.
+- **A black scene is not also called frozen:** one problem should give one message.
+- **Quieter than -24 LUFS gets a WARN:** that is the level US television aims for, and most online video is about 10 louder. `--allow-silent` accepts quiet sound too.
+- **Loudness is shown in LUFS, not as an average in dB:** it is closer to how loud people hear it, and other tools use it. The JSON still has both.
+- **One-channel sound is measured as if it plays on two speakers:** that is what phones do.
+- **Sound may outlast the picture by 1 second:** a last note can ring out. More than that often means a missing scene.
+- **NOTE is new, for things that are not problems:** slow cuts and extra-large sizes used to warn on videos with nothing wrong, and warnings that are often wrong get ignored. A NOTE never changes the result.
+- **`--diff` calls a second frozen, silent or black part worse:** both versions had the same WARN, so it used to say "still there".
+- **`--diff` still reports on the new video when the old one can't be read:** a damaged old copy is a common reason to export again.
+
+## Short glitches
+
+A video could pass every check while part of the picture was missing for a moment. These are easy to miss in an export and easy for a viewer to notice.
+
+- **It only ever warns:** a strip or a blink can be on purpose, and the limits were set on a handful of videos.
+- **A strip counts only if most of the video doesn't have it:** one that is always there is part of the design.
+- **The picture next to a strip must stay brighter:** otherwise a wide title on a dark background looks like the edge of a strip.
+- **Known limit:** a caption drawn across the edge of a strip can hide it, so check the copy without captions too if there is one.
+- **A block counts only if the same picture is there before and after it:** otherwise it is a cut, a fade or something moving past.
+- **It reuses the small copies of each frame that the checker already makes:** no extra pass over the video, so it adds almost no time.
+
+## Frames folder
+
+- **Pictures are made in a private temporary folder, then moved into place:** two checks at the same time in one folder used to delete each other's pictures, and a good video could FAIL.
+
+## Taste review
+
+- **It is a guide for the assistant, not a script:** the checker stays free, local and without AI, and people can use any model that can hear.
+- **The reviewer must really hear the sound:** a transcript can't show that a line was said in a flat voice.
+- **It asks for times and fixes, never scores:** two good models can rank the same videos in a very different order. Notes with exact times can be checked, and scores can't.
+- **Every note is checked before the user sees it:** models can be wrong about things that are easy to measure, such as whether the music got quieter. Anything that can't be checked is labelled "heard only".
+- **At most six problems, and none is a fine answer:** asking for a long list invites made-up ones.
+- **It asks before a video leaves the computer:** the checker promises that nothing is sent, so this step must not break that quietly.
+- **An earlier wording was scored on made-up clips:** two models each found all ten hidden faults in two broken clips, and reported no made-up faults on the two clean ones. Each model saw each clip once and the faults were obvious, so this shows the prompt works, not that it can judge taste.
+- **The voice question asks about flat lines:** in that first test neither model mentioned that the voice was a plain computer one, so the question now asks about it directly. With the new question, both models picked out flat lines, but only one called the voice computer-made, so the guide also tells the user to listen.
+
+## Older ffmpeg versions
+
+- **Tests run on Ubuntu 22.04, 24.04 and the newest one:** they come with ffmpeg 4.4, 6.1 and 8.0. The new loudness check worked on ffmpeg 8 and 9 but stopped with an error on 4.4, and only testing there showed it.
+- **Test clips are made in ways every version understands:** older versions lack some options for turned videos. One test is skipped on 4.4, because that version can't make its clip.
 
 ## Packaging
 

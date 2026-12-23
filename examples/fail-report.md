@@ -10,13 +10,14 @@ shorts-qa report: sample-fail.mp4
 [FAIL] Black bars: top and bottom, covering 68% of the picture in 100% of frames
        Fix: Zoom or crop the picture until it fills the whole screen.
 [PASS] Audio track: found
-[PASS] Loudness: average -21.7 dB, peak -17.7 dB
+[PASS] Loudness: -18.9 LUFS, peak -13.5 dB
 [WARN] Dead air: silent at 5.02s to 6.50s
        Fix: Trim the silent parts or fill them with sound.
-[WARN] Cut pacing: about 12.0s per shot, 0 cuts found (slow above 3s)
-       Fix: Cut away sooner or add movement. If one long shot is on purpose, leave it.
-[WARN] Frozen picture: nothing moves at 2.97s to 8.00s
+[NOTE] Cut pacing: about 12.0s per shot, 0 cuts found (slow above 3s)
+[PASS] Black scenes: no black stretch of 1s or more
+[WARN] Frozen picture: nothing moves at 2.93s to 8.00s
        Fix: Add a cut, zoom or movement during the still parts.
+[PASS] Glitches: no one-sided strip or flickering black block found
 [PASS] Key frames: 5 stills and 1 safe-zone sheet saved
 RESULT: FAIL
 ```

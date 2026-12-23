@@ -19,7 +19,14 @@ import presets  # noqa: E402
 EXPECTED = {
     "reels": {"buttons": (0.86, 0.48, 0.14, 0.32), "caption": (0, 0.78, 1, 0.22), "top": (0, 0, 1, 0.10)},
     "shorts": {"buttons": (0.84, 0.40, 0.16, 0.40), "caption": (0, 0.80, 1, 0.20), "top": (0, 0, 1, 0.07)},
+    "square": {"controls": (0.86, 0.86, 0.14, 0.14)},
     "tiktok": {"buttons": (0.86, 0.38, 0.14, 0.40), "caption": (0, 0.76, 1, 0.24), "top": (0, 0, 1, 0.08)},
+    "youtube": {"controls": (0, 0.86, 1, 0.14)},
+}
+# Only for files that set these themselves: (size, larger_ok, limits that are not the normal ones).
+EXPECTED_SHAPES = {
+    "square": ((1080, 1080), False, {}),
+    "youtube": ((1920, 1080), True, {"max_duration": 3600, "max_silence": 2, "max_static": 10, "max_black": 2, "max_shot": 15}),
 }
 
 
@@ -35,11 +42,16 @@ class PresetTests(unittest.TestCase):
         for name, zones in EXPECTED.items():
             with self.subTest(platform=name):
                 self.assertEqual(found[name], zones)
+                preset = presets.load()[name]
+                size, larger_ok, limits = EXPECTED_SHAPES.get(name, ((1080, 1920), False, {}))
+                self.assertEqual((preset["size"], preset["larger_ok"]), (size, larger_ok))
+                self.assertEqual(preset["limits"], {**presets.LIMITS, **limits})
 
     def test_the_guide_example_works(self):
         guide = (ROOT / "platforms" / "README.md").read_text(encoding="utf-8")
-        (self.tmp / "example.json").write_text(re.search(r"```json\n(.*?)```", guide, re.S).group(1))
-        self.assertEqual(list(presets.load(self.tmp)), ["example"])
+        for count, example in enumerate(re.findall(r"```json\n(.*?)```", guide, re.S), 1):
+            (self.tmp / f"example-{count}.json").write_text(example)
+        self.assertEqual(list(presets.load(self.tmp)), ["example-1", "example-2"])
 
     def test_hidden_files_and_windows_text_files_are_fine(self):
         text = (ROOT / "platforms" / "shorts.json").read_text(encoding="utf-8")
@@ -68,8 +80,15 @@ class PresetTests(unittest.TestCase):
                 ("app.json", '{"name": "App",}', "not valid JSON"),
                 ("app.json", "[" * 100000, "not valid JSON"),
                 ("app.json", '{"zones": {"top": {}, "top": {}}}', "'top' appears twice"),
-                ("app.json", "[]", "needs exactly these fields: name, source, zones"),
-                ("app.json", json.dumps({**good, "extra": 1}), "needs exactly these fields"),
+                ("app.json", "[]", "needs these fields: name, source, zones"),
+                ("app.json", json.dumps({**good, "extra": 1}), "It can also have: size, larger_ok, limits"),
+                ("app.json", json.dumps({**good, "size": [1920, 1080]}), "'size' needs exactly width and height"),
+                ("app.json", json.dumps({**good, "size": {"width": 1921, "height": 1080}}), "even whole numbers"),
+                ("app.json", json.dumps({**good, "size": {"width": 1920, "height": 2}}), "from 240 to 8192"),
+                ("app.json", json.dumps({**good, "larger_ok": "yes"}), "'larger_ok' must be true or false"),
+                ("app.json", json.dumps({**good, "limits": {"max_cuts": 5}}), "'limits' can only have min_duration"),
+                ("app.json", json.dumps({**good, "limits": {"max_shot": 0}}), "must be a number of seconds above 0"),
+                ("app.json", json.dumps({**good, "limits": {"min_duration": 500}}), "cannot be larger than"),
                 ("app.json", json.dumps({**good, "source": " "}), "'source' must be text"),
                 ("app.json", json.dumps({**good, "zones": {}}), "at least one zone"),
                 ("app.json", json.dumps({**good, "zones": {"left": {}}}), "unknown zone 'left'"),

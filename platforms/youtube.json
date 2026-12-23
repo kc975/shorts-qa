@@ -1,0 +1,10 @@
+{
+  "name": "regular YouTube",
+  "source": "Size from YouTube Help, December 2026. The zone and the limits are estimates, not measured in the app.",
+  "size": {"width": 1920, "height": 1080},
+  "larger_ok": true,
+  "limits": {"max_duration": 3600, "max_silence": 2, "max_static": 10, "max_black": 2, "max_shot": 15},
+  "zones": {
+    "controls": {"x": 0, "y": 0.86, "width": 1, "height": 0.14}
+  }
+}

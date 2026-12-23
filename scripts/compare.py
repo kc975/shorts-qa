@@ -4,7 +4,8 @@ from pathlib import Path
 
 VIDEO_TYPES = {".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi"}
 STATUSES = ("FAIL", "ERROR", "WARN", "PASS")  # most work first
-SEVERITY = {"PASS": 0, "WARN": 1, "FAIL": 2}
+GROWN = 0.5  # a stretch problem that lasts this many seconds longer than before got worse
+SEVERITY = {"PASS": 0, "NOTE": 0, "WARN": 1, "FAIL": 2}
 
 
 def find_videos(folder):
@@ -76,6 +77,7 @@ def measurements(report):
     covered = data["black_bars"].get("covered")
     return {
         "Duration (s)": data["duration"]["seconds"],
+        "Loudness (LUFS)": data["loudness"].get("lufs"),
         "Average loudness (dB)": data["loudness"].get("mean_db"),
         "Peak loudness (dB)": data["loudness"].get("peak_db"),
         "Silent gaps": None if gaps is None else len(gaps),
@@ -83,37 +85,49 @@ def measurements(report):
         "Cuts": len(data["cut_pacing"]["cuts"]),
         "Average shot (s)": data["cut_pacing"]["average_shot_seconds"],
         "Frozen time (s)": total(frozen),
+        "Black time (s)": total(data.get("black_scenes", {}).get("stretches")),
         "Dark edges (% of picture)": None if covered is None else round(covered * 100),
     }
 
 
+def bad_time(check):
+    """Add up the silent, still or black seconds in one check."""
+    return sum(end - start for start, end in check["data"].get("gaps") or check["data"].get("stretches") or [])
+
+
 def diff(old, new):
-    """Compare two reports of the same video."""
+    """Compare two reports of the same video. If the old one could not be checked, say so and keep the new results."""
+    unread = old.get("error")
+    if unread:
+        old = {**old, "checks": [{**item, "status": "SKIP", "detail": "not checked", "data": {}} for item in new["checks"]]}
     groups = {"fixed": [], "remains": [], "regressions": [], "not_comparable": []}
     for before, after in zip(old["checks"], new["checks"]):
         was, now = before["status"], after["status"]
-        if was == now and was in ("PASS", "SKIP"):
+        if {was, now} <= {"PASS", "NOTE"} or was == now == "SKIP" or unread and now in ("PASS", "NOTE"):
             continue
         if "SKIP" in (was, now):  # A check that did not run can never count as fixed.
             group = "not_comparable"
-        elif SEVERITY[now] > SEVERITY[was]:
+        elif SEVERITY[now] > SEVERITY[was] or was == now and bad_time(after) - bad_time(before) > GROWN:
             group = "regressions"
         else:
-            group = "fixed" if now == "PASS" else "remains"
+            group = "remains" if SEVERITY[now] else "fixed"
         groups[group].append({"id": after["id"], "name": after["name"], "old_status": was, "new_status": now,
                               "old_detail": before["detail"], "new_detail": after["detail"], "fix": after["fix"]})
-    first, second = measurements(old), measurements(new)
+    second = measurements(new)
+    first = dict.fromkeys(second) if unread else measurements(old)
     changes = [{"name": name, "old": first[name], "new": second[name],
                 "change": None if None in (first[name], second[name]) else round(second[name] - first[name], 2)}
                for name in first]
     return {"mode": "diff", "result": new["result"],
-            "old": {"file": old["file"], "result": old["result"]},
+            "old": {"file": old["file"], "result": old["result"], "error": unread},
             "new": {"file": new["file"], "result": new["result"]}, **groups, "measurements": changes}
 
 
 def print_diff(report):
     print(f"shorts-qa diff: {report['old']['file']} ({report['old']['result']}) "
           f"-> {report['new']['file']} ({report['new']['result']})")
+    if report["old"]["error"]:
+        print(f"The old video could not be checked, so these are only the new one's results. {report['old']['error']}")
     for key, title in (("fixed", "Fixed"), ("remains", "Still there"), ("regressions", "New or worse"),
                        ("not_comparable", "Could not compare")):
         print(f"{title}: {len(report[key]) or 'none'}")

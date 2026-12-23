@@ -2,9 +2,9 @@
 
 [![CI](https://github.com/kc975/shorts-qa/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/kc975/shorts-qa/actions/workflows/ci.yml)
 
-**Check a vertical video before you post it, or before you pay for an AI review.** Works for YouTube Shorts, Instagram Reels and TikTok.
+**Check a video before you post it, or before you pay for an AI review.** Works for YouTube Shorts, Instagram Reels and TikTok, plus regular YouTube and square posts.
 
-It finds technical problems such as black bars, silent gaps, slow pacing and frozen pictures, and shows which parts of the picture an app may cover. It runs on your own computer with no AI, internet or API keys, and never changes your video.
+It finds technical problems such as black bars, black scenes, silent gaps, quiet sound and frozen pictures, and shows which parts of the picture an app may cover. The checker runs on your own computer with no AI, internet or API keys, and never changes your video.
 
 ![Five frames from a made-up test video, with the areas that apps often cover marked in red, orange and blue](examples/demo-contact-sheet.png)
 
@@ -29,10 +29,11 @@ You can also install it [as a skill for your AI assistant](#as-a-skill-for-your-
 
 ## How it works
 
-This is an Agent Skill: a folder of instructions that an AI coding assistant can follow. It does two things:
+This is an Agent Skill: a folder of instructions that an AI coding assistant can follow. It does two things, plus one you can ask for:
 
 1. **Runs a free local check.** A script measures the video and saves pictures from it. You can also run this part yourself.
 2. **Reviews the story on mute.** If nothing fails, your assistant uses those pictures to judge whether the video makes sense without sound.
+3. **Optional: a taste review.** Ask "is this any good?" and your assistant follows [a short guide](references/taste-review.md) to get notes on the voice, mouths, sound and story, with times and fixes. This part needs an AI model that can hear. If that model runs online, your assistant should ask you before sending the video, and it may cost money.
 
 ## What you get
 
@@ -46,19 +47,21 @@ shorts-qa report: sample-fail.mp4
 [FAIL] Black bars: top and bottom, covering 68% of the picture in 100% of frames
        Fix: Zoom or crop the picture until it fills the whole screen.
 [PASS] Audio track: found
-[PASS] Loudness: average -21.7 dB, peak -17.7 dB
+[PASS] Loudness: -18.9 LUFS, peak -13.5 dB
 [WARN] Dead air: silent at 5.02s to 6.50s
        Fix: Trim the silent parts or fill them with sound.
-[WARN] Cut pacing: about 12.0s per shot, 0 cuts found (slow above 3s)
-       Fix: Cut away sooner or add movement. If one long shot is on purpose, leave it.
-[WARN] Frozen picture: nothing moves at 2.97s to 8.00s
+[NOTE] Cut pacing: about 12.0s per shot, 0 cuts found (slow above 3s)
+[PASS] Black scenes: no black stretch of 1s or more
+[WARN] Frozen picture: nothing moves at 2.93s to 8.00s
        Fix: Add a cut, zoom or movement during the still parts.
+[PASS] Glitches: no one-sided strip or flickering black block found
 [PASS] Key frames: 5 stills and 1 safe-zone sheet saved
 RESULT: FAIL
 ```
 
 - **FAIL** means fix it first.
 - **WARN** means take a look, because it might be on purpose.
+- **NOTE** means good to know, but nothing is wrong. It never changes the result.
 - **SKIP** means that check could not apply, such as loudness when there is no sound.
 
 **A web page report** (add `--html`). It has a fix list, a timeline of cuts, silence and frozen parts, and frames with boxes you can switch on and off:
@@ -75,9 +78,17 @@ GitHub shows web pages as code, so to try the [demo report](examples/demo-report
 python3 scripts/check_short.py my-video.mp4 --platform tiktok --html
 ```
 
-`--platform` can be `shorts` (the default), `reels` or `tiktok`. It only moves the boxes; the checks stay the same. **The box positions are estimates.** They have not been compared with the real apps, which also change their layouts.
+| `--platform` | Video shape | Limits |
+|---|---|---|
+| `shorts` (the default), `reels`, `tiktok` | 1080x1920, vertical | 3 seconds to 3 minutes, fast pacing |
+| `youtube` | 1920x1080 or larger, wide | Up to an hour, with longer shots and pauses |
+| `square` | 1080x1080 | Same as the vertical ones |
 
-Each app is one small file in [platforms](platforms/README.md), so [adding another one](CONTRIBUTING.md#add-a-platform-preset) needs no change to the checker.
+Pick the wrong one and the report suggests which to use. For a video over an hour, add `--max-duration` with a number of seconds. A long video can take a few minutes to check.
+
+**The box positions and limits are estimates.** They have not been compared with the real apps, which also change their layouts.
+
+Each app is one small file in [platforms](platforms/README.md), with its shape, limits and boxes, so [adding another one](CONTRIBUTING.md#add-a-platform-preset) needs no change to the checker.
 
 ## Check a whole folder
 
@@ -93,17 +104,18 @@ You get a table with the videos that need the most work first, plus the most com
 python3 scripts/check_short.py --diff old.mp4 new.mp4
 ```
 
-It lists what was fixed, what is still there and what got worse, along with changes in length, loudness, silence, cuts and black edges.
+It lists what was fixed, what is still there and what got worse, along with changes in length, loudness, silence, cuts, black time and black edges. If the old video can't be read, you still get the results for the new one.
 
 ## What shorts-qa catches vs. doesn't catch
 
-| It catches | It doesn't judge |
+| The checker catches | The checker doesn't judge |
 |---|---|
 | Wrong size, shape or length. A 720x1280 video only gets a WARN, and sideways phone clips are read the right way up. | Whether the video is creative, funny or worth watching |
 | Black bars around the picture | Whether an AI voice sounds natural |
-| Missing, nearly silent or possibly distorted sound | Whether lips match the words |
+| Missing, very quiet or possibly distorted sound | Whether lips match the words |
 | Silent gaps, with exact times | A pause in the talking while music or background sound keeps playing |
-| Slow pacing, and stretches where nothing moves | Whether a slow part is on purpose |
+| Black scenes, and stretches where nothing moves | Whether a slow part is on purpose |
+| Short glitches: an empty dark strip along one side, or a black block that flickers | Other picture mistakes, such as hair or props that change between shots |
 | The areas that apps often cover, drawn on five frames | Whether text or a face is inside those areas. You or your assistant need to look. |
 
 **Steady music or background sound can hide pauses.** The checker listens for near silence, so a gap in the voice with music under it is not reported.
@@ -113,12 +125,12 @@ More limits to know about:
 - All limits, and the coloured areas, are this project's estimates, not official platform rules.
 - Bars filled with blur, colour or text are not detected, and the cut count is an estimate.
 - It can't always tell black bars from a dark scene. When it isn't sure, it gives a WARN and says so instead of a FAIL.
-- A PASS means the file is technically fine, not that people will like the video.
+- A PASS means the file is technically fine, not that people will like the video. For an opinion on that, use the [taste review](references/taste-review.md).
 
 ## What you need
 
 - Python 3.9 or newer
-- ffmpeg, a free video tool (it includes `ffprobe`)
+- ffmpeg 4.4 or newer, a free video tool (it includes `ffprobe`)
 
 | Computer | Command to install ffmpeg |
 |---|---|
@@ -128,7 +140,7 @@ More limits to know about:
 
 For anything else, see the [ffmpeg download page](https://ffmpeg.org/download.html).
 
-GitHub runs the automatic tests on Linux, and they are also run by hand on macOS. It has not been tried on Windows.
+GitHub runs the automatic tests on three versions of Ubuntu, and they are also run by hand on macOS. It has not been tried on Windows.
 
 ## Install
 

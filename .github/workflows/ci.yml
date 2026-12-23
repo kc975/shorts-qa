@@ -8,9 +8,14 @@ permissions:
   contents: read
 
 jobs:
-  test:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+  systems:
+    # Their ffmpeg versions differ a lot (4.4, 6.1 and 8.0), and a new one can hide a fault in an old one.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: shorts-qa
@@ -42,3 +47,13 @@ jobs:
           test -s shorts-qa-frames/shorts-qa-report.html
       - name: Check the evals offline (no AI, no keys)
         run: python3 scripts/run_evals.py --mode dry-run
+
+  # Merging to main needs a check called "test", so this one name stands for all three systems.
+  test:
+    needs: systems
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Did every system pass?
+        run: test "${{ needs.systems.result }}" = success

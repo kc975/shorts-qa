@@ -94,11 +94,33 @@ class DiffTests(CheckerCase):
         expected = {("FAIL", "PASS"): "fixed", ("WARN", "PASS"): "fixed", ("FAIL", "WARN"): "remains",
                     ("WARN", "WARN"): "remains", ("FAIL", "FAIL"): "remains", ("WARN", "FAIL"): "regressions",
                     ("PASS", "WARN"): "regressions", ("FAIL", "SKIP"): "not_comparable",
-                    ("SKIP", "PASS"): "not_comparable", ("PASS", "PASS"): None, ("SKIP", "SKIP"): None}
+                    ("SKIP", "PASS"): "not_comparable", ("PASS", "PASS"): None, ("SKIP", "SKIP"): None,
+                    ("PASS", "NOTE"): None, ("NOTE", "PASS"): None, ("WARN", "NOTE"): "fixed"}
         for (old, new), group in expected.items():
             result = compare.diff(report(old), report(new))
             used = [g for g in ("fixed", "remains", "regressions", "not_comparable") if result[g]]
             self.assertEqual(used, [group] if group else [], (old, new))
+
+
+    def test_a_second_frozen_part_counts_as_worse(self):
+        def report(*stretches):
+            data = {"dead_air": {}, "frozen_picture": {"stretches": list(stretches)}, "black_bars": {}, "loudness": {},
+                    "duration": {"seconds": 30}, "cut_pacing": {"cuts": [], "average_shot_seconds": 1}}
+            return {"file": "x", "result": "WARN", "checks": [
+                {"id": key, "name": key, "detail": "", "fix": None, "data": value,
+                 "status": "WARN" if key == "frozen_picture" else "PASS"} for key, value in data.items()]}
+        self.assertEqual(len(compare.diff(report([1, 6]), report([1, 6], [10, 16]))["regressions"]), 1)
+        self.assertEqual(len(compare.diff(report([1, 6]), report([3, 8]))["remains"]), 1)
+
+    def test_unreadable_old_video_still_reports_on_the_new_one(self):
+        broken = self.tmp / "old_broken.mp4"
+        broken.write_text("not a video")
+        self.assert_output(self.check("--diff", str(broken), str(self.good)), 0, "old video could not be checked",
+                           "Could not compare: none", "RESULT (new video): PASS")
+        silent = self.make("no_sound.mp4", sound=None)
+        run = self.check("--diff", str(broken), str(silent), "--json")
+        self.assert_output(run, 1)
+        self.assertEqual([i["id"] for i in json.loads(run.stdout)["not_comparable"]][:1], ["audio_track"])
 
 
 class ModeTests(CheckerCase):
