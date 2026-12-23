@@ -1,13 +1,14 @@
 """Tests for the safe-zone sheet and the HTML report. The preset files have their own tests in test_platforms.py."""
 import json
 import re
+import subprocess
 import sys
 import unittest
 from html.parser import HTMLParser
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from helpers import ROOT, CheckerCase  # noqa: E402
+from helpers import ROOT, SCRIPT, CheckerCase  # noqa: E402
 
 sys.path.insert(0, str(ROOT / "scripts"))
 import html_report  # noqa: E402
@@ -75,6 +76,14 @@ class HtmlTests(CheckerCase):
         text = self.read(target)
         self.assertIn('class="unscanned" style="left:62.50%', text)
         self.assertIn("past the length limit", text)
+
+    def test_printed_path_opens_from_where_you_ran_it_but_never_shows_private_folders(self):
+        run = subprocess.run([sys.executable, str(SCRIPT), self.good.name, "--html"], cwd=self.tmp,
+                             capture_output=True, text=True)
+        self.assert_output(run, 0)
+        printed = run.stdout.split("HTML report saved: ")[1].strip()
+        self.assertEqual(Path(printed), Path("shorts-qa-frames/shorts-qa-report.html"))
+        self.assertTrue((self.tmp / printed).is_file())
 
     def test_sound_longer_than_the_picture_is_not_blamed_on_the_limit(self):
         report = json.loads(self.check(self.good, "--json").stdout)

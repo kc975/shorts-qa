@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "shorts-qa"
-version = "1.0.0"  # keep in step with SKILL.md
+version = "1.1.0"  # keep in step with SKILL.md and scripts/check_short.py
 description = "Check vertical short videos on your own computer with ffmpeg. No AI and no internet needed."
 readme = "README.md"
 requires-python = ">=3.9"

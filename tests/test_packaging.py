@@ -34,6 +34,9 @@ class PackagingTests(unittest.TestCase):
         version = re.search(r'^version = "(.+?)"', PROJECT, re.M).group(1)
         skill = re.search(r'^  version: "(.+)"$', (ROOT / "SKILL.md").read_text(encoding="utf-8"), re.M).group(1)
         self.assertEqual(version, f"{skill}.0")
+        run = subprocess.run([sys.executable, str(ROOT / "scripts" / "check_short.py"), "--version"],
+                             capture_output=True, text=True)
+        self.assertEqual((run.returncode, run.stdout.strip()), (0, f"shorts-qa {version}"))
 
     def test_no_other_packages_are_needed(self):
         self.assertIn("\ndependencies = []\n", PROJECT)

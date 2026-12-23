@@ -5,6 +5,7 @@ import subprocess
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from helpers import CUTS, ROOT, CheckerCase  # noqa: E402
@@ -35,7 +36,16 @@ class ReportTests(CheckerCase):
 
     def test_missing_ffmpeg_gives_clear_error(self):
         self.assert_output(self.check(self.good, env={**os.environ, "PATH": ""}), 2,
-                           "ffmpeg and ffprobe not found", "Install ffmpeg")
+                           "ffmpeg and ffprobe not found", "Install ffmpeg", "https://ffmpeg.org/download.html")
+
+    def test_missing_ffmpeg_shows_the_command_for_this_computer(self):
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        for system, words in check_short.INSTALL_FFMPEG.items():
+            command = words.split(": ")[1]
+            self.assertIn(f"`{command}`", readme)
+            with mock.patch.object(sys, "platform", system), mock.patch("shutil.which", return_value=None):
+                with self.assertRaisesRegex(check_short.CannotCheck, command):
+                    check_short.find_tools()
 
 
 class ShapeTests(CheckerCase):

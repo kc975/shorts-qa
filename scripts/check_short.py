@@ -7,6 +7,7 @@ Usage: python3 check_short.py VIDEO [--json] [--frames-dir DIR] [--allow-silent]
            [--platform NAME] [--html] [--report-html FILE.html]
        python3 check_short.py --batch FOLDER [same options]
        python3 check_short.py --diff OLD_VIDEO NEW_VIDEO [same options, except the HTML ones]
+       python3 check_short.py --version
 
 Exit codes: 0 = PASS or WARN, 1 = FAIL, 2 = could not check.
 Needs Python 3.9+ and ffmpeg (which includes ffprobe).
@@ -30,6 +31,7 @@ else:  # run straight from the scripts folder
     import html_report
     import presets
 
+VERSION = "1.1.0"  # keep in step with SKILL.md and pyproject.toml
 WIDTH, HEIGHT = 1080, 1920
 MIN_WIDTH = 720          # 9:16 videos at least this wide only get a WARN for their size
 ASPECT_TOLERANCE = 0.01  # 1 percent
@@ -69,6 +71,11 @@ CLIP_DB = -0.05         # peaks at (or rounding to) 0 dB may be distorted
 
 LIMIT_OPTIONS = ("min_duration", "max_duration", "max_silence", "max_static", "allow_silent",
                  "bar_check", "min_bar")
+INSTALL_FFMPEG = {  # keep in step with README.md
+    "darwin": "On a Mac with Homebrew: brew install ffmpeg",
+    "win32": "On Windows: winget install Gyan.FFmpeg",
+    "linux": "On Ubuntu or Debian: sudo apt install ffmpeg",
+}
 # Only read local files, even if the input is a playlist that points online.
 LOCAL_ONLY = ["-protocol_whitelist", "file"]
 
@@ -561,8 +568,9 @@ def find_tools():
     tools = {name: shutil.which(name) for name in ("ffmpeg", "ffprobe")}
     missing = [name for name, path in tools.items() if not path]
     if missing:
-        raise CannotCheck(f"{' and '.join(missing)} not found. Install ffmpeg "
-                          "(https://ffmpeg.org/download.html), then run this again.")
+        command = INSTALL_FFMPEG.get(sys.platform)
+        raise CannotCheck(f"{' and '.join(missing)} not found. Install ffmpeg, then run this again. "
+                          f"{f'{command}. ' if command else ''}Other ways: https://ffmpeg.org/download.html")
     return {name: os.path.abspath(path) for name, path in tools.items()}
 
 
@@ -730,6 +738,7 @@ def build_parser():
     parser.add_argument("--min-bar", type=positive, default=MIN_BAR * 100, metavar="PERCENT",
                         help="ignore bars thinner than this share of the picture (default: %(default)s)")
     parser.add_argument("--json", action="store_true", help="print the report as JSON")
+    parser.add_argument("--version", action="version", version=f"shorts-qa {VERSION}")
     return parser
 
 
@@ -835,7 +844,8 @@ def main():
         if show is not print_report:
             print_settings(report)
         if page:
-            print(f"HTML report saved: {page.name}")
+            # A full path could show private folder names, so only a path typed relative to here is printed whole.
+            print(f"HTML report saved: {page.name if page.is_absolute() else page}")
     return {"FAIL": 1, "ERROR": 2}.get(report["result"], 0)
 
 
