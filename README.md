@@ -2,14 +2,35 @@
 
 [![CI](https://github.com/kc975/shorts-qa/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/kc975/shorts-qa/actions/workflows/ci.yml)
 
-A small Agent Skill that checks vertical short videos on your own computer **before** you spend money on AI video review.
+**Check a vertical video before you post it, or before you pay for an AI review.** Works for YouTube Shorts, Instagram Reels and TikTok.
 
-An Agent Skill is a folder of instructions that an AI coding assistant can follow. This one does two things:
+It finds technical problems such as black bars, silent gaps, slow pacing and frozen pictures, and shows which parts of the picture an app may cover. It runs on your own computer with no AI, internet or API keys, and never changes your video.
 
-1. **Runs a free local check.** A script measures the video and saves pictures from it.
+![Five frames from a made-up test video, with the areas that apps often cover marked in red, orange and blue](examples/demo-contact-sheet.png)
+
+*Red marks like and share buttons, orange marks the title and caption, and blue marks the tabs at the top. The positions are estimates.*
+
+## Quick start
+
+You need Python 3.9 or newer and [ffmpeg](https://ffmpeg.org/download.html).
+
+```bash
+git clone https://github.com/kc975/shorts-qa.git
+cd shorts-qa
+python3 scripts/check_short.py my-video.mp4 --html
+```
+
+You can also install it [as a skill for your AI assistant](#as-a-skill-for-your-ai-assistant) or [as a `shorts-qa` command](#as-a-shorts-qa-command).
+
+- **Tested with a real AI agent:** Claude Sonnet 5.5 passed all 7 test situations, 6 in one run and the 7th in another. That is one try each, so it is a good sign, not proof. [See the results](evals/README.md#results-so-far).
+- **Want to help?** Pick a [good first issue](https://github.com/kc975/shorts-qa/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22). Some need almost no coding, just a phone with the app.
+
+## How it works
+
+This is an Agent Skill: a folder of instructions that an AI coding assistant can follow. It does two things:
+
+1. **Runs a free local check.** A script measures the video and saves pictures from it. You can also run this part yourself.
 2. **Reviews the story on mute.** If nothing fails, your assistant uses those pictures to judge whether the video makes sense without sound.
-
-The script uses no AI, internet or API keys, and it never changes your video.
 
 ## What you get
 
@@ -44,9 +65,7 @@ RESULT: FAIL
 
 GitHub shows web pages as code, so to try the [demo report](examples/demo-report.html), download it and open it in a browser. It is one file and loads nothing from the internet.
 
-**A safe-zone sheet.** Five frames in one picture, handy for an AI assistant to look at: [see the demo](examples/demo-contact-sheet.png).
-
-In both, red marks like and share buttons, orange marks the title and caption, and blue marks the tabs at the top. Keep important text and faces out of all three.
+**A safe-zone sheet.** This is the picture at the top of this page: five frames side by side, handy for an AI assistant to look at. Keep important text and faces out of all three colours.
 
 ## Choose your app
 
@@ -103,7 +122,7 @@ GitHub runs the automatic tests on Linux, and they are also run by hand on macOS
 
 ## Install
 
-Download this folder and open a terminal inside it. Then pick one or both.
+Get the folder with the `git clone` command above and open a terminal inside it. Then pick one or both.
 
 ### As a skill for your AI assistant
 
@@ -178,7 +197,7 @@ To test a real agent, see [evals/README.md](evals/README.md). On December 22, 20
 
 ## Help improve it
 
-Ideas, bug reports and fixes are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md).
+Ideas, bug reports and fixes are welcome. Start with a [good first issue](https://github.com/kc975/shorts-qa/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) and [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## AI-assisted
 

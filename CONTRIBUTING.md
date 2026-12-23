@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for helping! Small, focused changes are the easiest to review.
+Thanks for helping! Small, focused changes are the easiest to review. New here? Pick a [good first issue](https://github.com/kc975/shorts-qa/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22): each one says what to change and when it is done.
 
 ## Before you start
 

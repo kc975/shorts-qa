@@ -202,6 +202,7 @@ class MovementTests(CheckerCase):
         self.assert_near(data["cuts"], [2, 4, 6], 0.01)
         self.assertEqual({round(at) for at in data["ignored_flashes"]}, {1, 3, 5})
         self.assertAlmostEqual(max(data["ignored_flashes"]), 5.2, delta=0.01)
+        self.assert_output(self.check(self.tmp / "flashes.mp4"), 0, "3 cuts found, not counting brief flashes (slow")
 
     def test_cut_hidden_by_a_flash_still_counts(self):
         data = self.assert_checks(self.make("hidden.mp4", video=f"{CUTS},{self.flash(4, 4.1)}"), "PASS")["cut_pacing"]
