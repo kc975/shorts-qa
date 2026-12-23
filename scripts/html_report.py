@@ -38,7 +38,6 @@ figure{margin:0}figcaption{font-size:13px;color:var(--soft);margin-top:4px}
 .ends{display:flex;justify-content:space-between;font-size:13px;color:var(--soft)}
 @media(max-width:600px){.track{grid-template-columns:1fr;gap:3px}}
 """
-PLATFORM_NAMES = {"shorts": "YouTube Shorts", "reels": "Instagram Reels", "tiktok": "TikTok"}
 ZONE_LABELS = {"buttons": "like and share buttons", "caption": "title and caption", "top": "tabs and search"}
 
 
@@ -99,31 +98,31 @@ def timeline(report):
             + (" The striped part was past the length limit, so it was not scanned." if rest else "") + "</p>")
 
 
-def stills_section(report, stills, zones, colors):
+def stills_section(stills, platform, colors):
     if not stills:
         return "<h2>Frames</h2><p>No frames could be saved.</p>"
     boxes = "".join(
-        f'<div class="zone" style="left:{x:.0%};top:{y:.0%};width:{w:.0%};height:{h:.0%};border-color:{colors[name]};'
+        f'<div class="zone" style="left:{x:.2%};top:{y:.2%};width:{w:.2%};height:{h:.2%};border-color:{colors[name]};'
         f'background:color-mix(in srgb,{colors[name]} 30%,transparent)"></div>'
-        for name, (x, y, w, h) in zones.items())
+        for name, (x, y, w, h) in platform["zones"].items())
     keys = "".join(f'<span class="key" style="border-color:{colors[name]}"></span>{ZONE_LABELS[name]}'
-                   for name in zones)
+                   for name in platform["zones"])
     figures = "".join(
         f'<figure><div class="still"><img alt="Frame at {escape(name)}" '
         f'src="data:image/jpeg;base64,{base64.b64encode(image).decode()}">{boxes}</div>'
         f"<figcaption>{escape(name)}</figcaption></figure>" for name, image in stills)
     return ('<h2>Frames and safe zones</h2><input type="checkbox" id="zones" checked>'
-            f' <label for="zones">Show areas that {PLATFORM_NAMES[report["platform"]]} may cover</label>{keys}'
+            f' <label for="zones">Show areas that {escape(platform["name"])} may cover</label>{keys}'
             '<p class="soft">Look for text or faces inside the boxes. Their positions are estimates.</p>'
             f'<div class="stills">{figures}</div>')
 
 
-def video_page(report, stills, zones, colors):
+def video_page(report, stills, platform, colors):
     checks = {item["id"]: item for item in report["checks"]}
     size, sound = checks["resolution"]["data"], checks["loudness"]["data"]
     facts = [f"{size['width']}x{size['height']}", f"{checks['duration']['data']['seconds']:.2f}s",
              f"average sound {sound['mean_db']:.1f} dB" if sound else "no sound measured",
-             f"safe zones for {PLATFORM_NAMES[report['platform']]}"]
+             f"safe zones for {platform['name']}"]
     todo = sorted((i for i in report["checks"] if i["fix"]), key=lambda i: i["status"] != "FAIL")
     fixes = "".join(f"<li>{badge(i['status'], True)} <strong>{escape(i['name'])}:</strong> {escape(i['fix'])}</li>"
                     for i in todo)
@@ -133,7 +132,7 @@ def video_page(report, stills, zones, colors):
         f"<div class=\"top\">{badge(report['result'])}<h1>{escape(report['file'])}</h1></div>",
         f"<p class=\"soft\">{escape(' · '.join(facts))}</p>", settings_line(report),
         "<h2>What to fix</h2>", f'<ol class="fixes">{fixes}</ol>' if fixes else "<p>Nothing to fix.</p>",
-        timeline(report), stills_section(report, stills, zones, colors),
+        timeline(report), stills_section(stills, platform, colors),
         "<h2>All checks</h2>",
         f'<div class="scroll"><table><tr><th>Status</th><th>Check</th><th>Result</th></tr>{rows}</table></div>',
         '<p class="soft">Made by shorts-qa on this computer. Limits are project defaults, not platform rules.</p>']))

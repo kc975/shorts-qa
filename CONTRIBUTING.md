@@ -15,6 +15,27 @@ Thanks for helping! Small, focused changes are the easiest to review.
 3. Run the checks below.
 4. Open a pull request and fill in the short form.
 
+## Add a platform preset
+
+A preset tells the checker which parts of the picture an app covers with its own buttons and text. Adding one takes about 15 minutes, and the checker itself does not need to change.
+
+1. **Measure.** Open a vertical video in the app and take a screenshot. For each covered area, divide its position and size in pixels by the width or height of the video picture. For example, buttons that start 907 pixels across a 1080 pixel wide picture have `x` = 0.84.
+2. **Add the file.** Copy `platforms/shorts.json` to `platforms/your-app.json` and put in your numbers. In `source`, name the phone, app version and date. The [preset guide](platforms/README.md) explains every field.
+3. **Add the test.** Add one entry with the same numbers to `EXPECTED` in `tests/test_platforms.py`.
+4. **Check it.** This takes about a second and says what to fix. GitHub runs the full set of tests for you:
+
+   ```bash
+   python3 -m unittest tests.test_platforms
+   ```
+
+5. **Look at it.** Run it on any vertical video of your own, then open `shorts-qa-frames/shorts-qa-contact-sheet.png` and compare the boxes with your screenshot:
+
+   ```bash
+   python3 scripts/check_short.py my-video.mp4 --platform your-app
+   ```
+
+Then open a pull request. Say how you measured, but don't add screenshots that show private details.
+
 ## Run the checks
 
 ```bash

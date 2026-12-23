@@ -1,0 +1,9 @@
+{
+  "name": "Instagram Reels",
+  "source": "Estimate. Not measured in the app.",
+  "zones": {
+    "buttons": {"x": 0.86, "y": 0.48, "width": 0.14, "height": 0.32},
+    "caption": {"x": 0, "y": 0.78, "width": 1, "height": 0.22},
+    "top": {"x": 0, "y": 0, "width": 1, "height": 0.1}
+  }
+}

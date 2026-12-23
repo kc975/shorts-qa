@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check that this folder follows the Agent Skills format. No add-ons needed.
+"""Check that this folder follows the Agent Skills format, and that its app presets work. No add-ons needed.
 
 Usage: python3 validate_skill.py [SKILL_FOLDER]
 Exit codes: 0 = valid, 1 = problems found.
@@ -12,6 +12,8 @@ import json
 import re
 import sys
 from pathlib import Path
+
+import presets
 
 ALLOWED = {"name", "description", "license", "compatibility", "metadata", "allowed-tools"}
 MAX_NAME, MAX_DESCRIPTION, MAX_COMPATIBILITY, MAX_BODY_LINES = 64, 1024, 500, 500
@@ -119,6 +121,10 @@ def validate(folder):
         problems.append("SKILL.md has no instructions after the header")
     if len(body) > MAX_BODY_LINES:
         problems.append(f"SKILL.md body is {len(body)} lines (limit {MAX_BODY_LINES})")
+    try:
+        presets.load(root / "platforms")
+    except presets.BadPreset as problem:
+        problems.append(str(problem))
     return problems + check_links(root)
 
 

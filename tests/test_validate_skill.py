@@ -1,4 +1,5 @@
 """Tests for the skill validator. Each one breaks a copy of the skill in one way."""
+import re
 import shutil
 import sys
 import tempfile
@@ -7,6 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
+from run_evals import SKILL_PARTS  # noqa: E402
 from validate_skill import validate  # noqa: E402
 
 TMP_PARENT = ROOT / "tests" / "tmp"
@@ -37,6 +39,14 @@ class ValidatorTests(unittest.TestCase):
     def test_folder_name_must_match(self):
         self.copy = self.copy.rename(self.copy.with_name("other-name"))
         self.assert_problem("but the folder is")
+
+    def test_broken_app_preset(self):
+        (self.copy / "platforms" / "app.json").write_text("{}")
+        self.assert_problem("platforms/app.json: it needs exactly these fields")
+
+    def test_install_commands_copy_every_part(self):
+        commands = re.findall(r"cp -R (.+) \"\$DEST\"", (ROOT / "README.md").read_text(encoding="utf-8"))
+        self.assertEqual([command.split() for command in commands], [list(SKILL_PARTS)] * 2)
 
     def test_bad_names(self):
         self.change("name: shorts-qa", "name: Shorts--QA")

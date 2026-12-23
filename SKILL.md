@@ -76,7 +76,7 @@ Size and shape are judged as a viewer sees them, so sideways phone clips are tur
 - **Orange box, bottom:** the title, caption and account name often sit here.
 - **Blue box, top:** tabs and search often sit here.
 
-Pass `--platform shorts`, `reels` or `tiktok` to match where the video will be posted. If the user did not say, use the default (`shorts`) and mention it. The box positions are estimates. The script does not detect covered text or faces, so look for them yourself.
+Pass `--platform shorts`, `reels` or `tiktok` to match where the video will be posted. `--help` lists every app that has a preset. If the user did not say, use the default (`shorts`) and mention it. The box positions are estimates. The script does not detect covered text or faces, so look for them yourself.
 
 ## Known blind spots
 
@@ -92,7 +92,7 @@ Pass `--platform shorts`, `reels` or `tiktok` to match where the video will be p
 | Option | Default | Use |
 |---|---|---|
 | `--json` | off | Print the report as JSON. |
-| `--platform NAME` | `shorts` | Which app's estimated safe zones to draw: `shorts`, `reels` or `tiktok`. |
+| `--platform NAME` | `shorts` | Which app's estimated safe zones to draw. Each file in `platforms/` is one choice. |
 | `--html` | off | Also save `shorts-qa-report.html`, a one-file web page for a person to open. Not available with `--diff`. |
 | `--report-html FILE.html` | off | Save that page somewhere else. |
 | `--frames-dir DIR` | `shorts-qa-frames` | Where pictures are saved. Pictures from the last run in that folder are replaced. |

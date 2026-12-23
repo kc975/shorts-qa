@@ -4,7 +4,7 @@
 Usage: python3 check_short.py VIDEO [--json] [--frames-dir DIR] [--allow-silent]
            [--min-duration SEC] [--max-duration SEC] [--max-silence SEC] [--max-static SEC]
            [--bar-check auto|strict|off] [--min-bar PERCENT]
-           [--platform shorts|reels|tiktok] [--html] [--report-html FILE.html]
+           [--platform NAME] [--html] [--report-html FILE.html]
        python3 check_short.py --batch FOLDER [same options]
        python3 check_short.py --diff OLD_VIDEO NEW_VIDEO [same options, except the HTML ones]
 
@@ -24,6 +24,7 @@ from pathlib import Path
 
 import compare
 import html_report
+import presets
 
 WIDTH, HEIGHT = 1080, 1920
 MIN_WIDTH = 720          # 9:16 videos at least this wide only get a WARN for their size
@@ -54,14 +55,6 @@ SILENCE_DB = -40        # quieter than this counts as silence
 MUTE_DB = -45           # a track with a lower average is effectively mute
 CLIP_DB = -0.05         # peaks at (or rounding to) 0 dB may be distorted
 
-# Areas each app often covers: x, y, width, height as shares of the picture.
-# ESTIMATES, not checked against the apps. Layouts change and differ by phone.
-SAFE_ZONES = {
-    "shorts": {"buttons": (0.84, 0.40, 0.16, 0.40), "caption": (0.0, 0.80, 1.0, 0.20), "top": (0.0, 0.0, 1.0, 0.07)},
-    "reels": {"buttons": (0.86, 0.48, 0.14, 0.32), "caption": (0.0, 0.78, 1.0, 0.22), "top": (0.0, 0.0, 1.0, 0.10)},
-    "tiktok": {"buttons": (0.86, 0.38, 0.14, 0.40), "caption": (0.0, 0.76, 1.0, 0.24), "top": (0.0, 0.0, 1.0, 0.08)},
-}
-ZONE_COLORS = {"buttons": "red", "caption": "orange", "top": "dodgerblue"}
 LIMIT_OPTIONS = ("min_duration", "max_duration", "max_silence", "max_static", "allow_silent",
                  "bar_check", "min_bar")
 # Only read local files, even if the input is a playlist that points online.
@@ -224,7 +217,7 @@ def was_saved(path):
 
 def make_sheet(ffmpeg, frames, sheet, zones):
     """Put the frames side by side with the commonly covered areas tinted."""
-    boxes = ",".join(f"drawbox=x=iw*{x}:y=ih*{y}:w=iw*{w}:h=ih*{h}:color={ZONE_COLORS[name]}@{alpha}:t={edge}"
+    boxes = ",".join(f"drawbox=x=iw*{x}:y=ih*{y}:w=iw*{w}:h=ih*{h}:color={presets.ZONE_COLORS[name]}@{alpha}:t={edge}"
                      for name, (x, y, w, h) in zones.items() for alpha, edge in ((0.3, "fill"), (1, 3)))
     chains = [f"[{i}:v]scale=360:640:force_original_aspect_ratio=decrease,"
               f"pad=360:640:-1:-1:gray,setsar=1,format=rgb24,{boxes},pad=372:652:6:6:white[f{i}]"
@@ -515,7 +508,7 @@ def check(video, folder, args):
     held = (scan_seconds == video_seconds and video_seconds - last > HELD_END
             and picture_length(tools["ffprobe"], video, stream) >= video_seconds - HELD_END)
     saved, failed = extract_frames(ffmpeg, video, stream, video_seconds, Path(folder),
-                                   SAFE_ZONES[args.platform], last if held else None)
+                                   presets.load()[args.platform]["zones"], last if held else None)
 
     right_shape = abs(aspect / (WIDTH / HEIGHT) - 1) <= ASPECT_TOLERANCE
 
@@ -627,7 +620,7 @@ def build_parser():
                         help="warn about silent gaps this long (default: %(default)s)")
     parser.add_argument("--max-static", type=positive, default=4.0, metavar="SEC",
                         help="warn if the picture freezes, or shots average, this long (default: %(default)s)")
-    parser.add_argument("--platform", choices=sorted(SAFE_ZONES), default="shorts",
+    parser.add_argument("--platform", choices=sorted(presets.load()), default="shorts",
                         help="which app's estimated safe zones to draw (default: %(default)s)")
     parser.add_argument("--html", action="store_true",
                         help=f"also save {HTML_NAME} in the frames folder")
@@ -660,7 +653,7 @@ def run_single(args):
 
 def single_page(report, folder):
     stills = small_stills(find_tools()["ffmpeg"], folder)
-    return html_report.video_page(report, stills, SAFE_ZONES[report["platform"]], ZONE_COLORS)
+    return html_report.video_page(report, stills, presets.load()[report["platform"]], presets.ZONE_COLORS)
 
 
 def run_batch(args):
@@ -715,7 +708,11 @@ def protect_names(words, parser):
 def main():
     for stream in (sys.stdout, sys.stderr):  # never crash on a name this terminal can't show
         stream.reconfigure(errors="backslashreplace")
-    parser = build_parser()
+    try:
+        parser = build_parser()
+    except presets.BadPreset as problem:
+        print(f"ERROR: {problem}\nRESULT: COULD NOT CHECK", file=sys.stderr)
+        return 2
     args = parser.parse_args(protect_names(sys.argv[1:], parser))
     if sum(bool(mode) for mode in (args.video, args.batch, args.diff)) != 1:
         parser.error("give one video, or --batch FOLDER, or --diff OLD NEW")

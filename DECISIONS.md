@@ -76,3 +76,10 @@ One line each: what was chosen, and why.
 - **A cut-off video is a FAIL, not an ERROR:** the first part was still measured. It needs two signs: ffmpeg reports damage, and the picture stops over half a second early.
 - **ffmpeg runs inside the pictures folder and only sees plain file names:** ffmpeg 8 reads a folder name like `100%d` as "numbered pictures". ffmpeg 9 does not, so only the Linux test on GitHub showed it.
 - **A video that holds its last picture uses that picture for its late stills:** there is no newer picture to save. The file must show that the picture really lasts to the end, because a cut-off file looks similar.
+
+## Platform presets
+
+- **One JSON file per app:** people can add an app without touching code, and Python reads JSON without add-ons.
+- **A mistake in any preset stops the checker with a clear message:** a wrong box that nobody notices is worse.
+- **The numbers are written twice, in the file and in the tests:** it catches typing slips and shows reviewers every change.
+- **Every preset must say where its numbers came from:** guesses are allowed, but they have to be labelled.
