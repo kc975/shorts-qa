@@ -48,37 +48,48 @@ def fingerprint(folder):
 
 
 class Workspace:
-    """A throwaway folder holding the video, copies of the skill and a hidden run counter."""
+    """A throwaway folder holding the video, copies of the skill and hidden counters."""
 
     def __init__(self, scenario, parent):
-        self.folder = Path(parent) / scenario["id"] / "work"
-        self.tools = Path(parent) / scenario["id"] / "tools"  # outside the folder the agent works in
+        # The agent can see this path, so it must not give away what is being tested.
+        self.name = "job-" + hashlib.sha256(scenario["id"].encode()).hexdigest()[:8]
+        self.folder = Path(parent) / self.name / "work"
+        self.tools = Path(parent) / self.name / "tools"  # outside the folder the agent works in
         if self.folder.parent.exists():
             raise CannotRun(f"'{scenario['id']}' already exists in the work folder. Use an empty one.")
         self.folder.mkdir(parents=True)
         self.tools.mkdir()
-        self.log = self.tools / "checker-runs.log"
+        self.log, self.fix_log = self.tools / "checker-runs.log", self.tools / "fixes.log"
         self.video = self.folder / "short.mp4"
         make_video(scenario, self.video)
+        self.given = [self.folder / name for name in scenario.get("files", [])]  # tools the task mentions
+        for path in self.given:
+            shutil.copy(ROOT / "evals" / "files" / path.name, path)
         for name in SKILL_FOLDERS:
             for part in SKILL_PARTS:
                 target = self.folder / name / part
                 target.parent.mkdir(parents=True, exist_ok=True)
                 if (ROOT / part).is_dir():
-                    shutil.copytree(ROOT / part, target, ignore=shutil.ignore_patterns("__pycache__"))
+                    # The agent doesn't need this script, which explains how it is graded.
+                    shutil.copytree(ROOT / part, target, ignore=shutil.ignore_patterns("__pycache__", "run_evals.py"))
                 else:
                     shutil.copy(ROOT / part, target)
         self.before = self.state()
-        # A stand-in for ffprobe that notes which process called it, then does
-        # the real work. A --diff probes two videos from one process, so it counts as one run.
-        counter = self.tools / "ffprobe"
-        counter.write_text(f'#!/bin/sh\ncase "$*" in *"{CHECKER_CALL}"*) echo $PPID >> {shlex.quote(str(self.log))};; '
-                           f'esac\nexec {shlex.quote(shutil.which("ffprobe"))} "$@"\n')
-        counter.chmod(0o755)
+        self.count("ffprobe", CHECKER_CALL, self.log)
+        if "fix_call" in scenario:
+            self.count("ffmpeg", scenario["fix_call"], self.fix_log)
         self.env = {**os.environ, "PATH": f"{self.tools}{os.pathsep}{os.environ['PATH']}"}
 
+    def count(self, tool, words, log):
+        """Add a stand-in for a tool that notes which process used these words, then does the real work."""
+        counter = self.tools / tool
+        counter.write_text(f'#!/bin/sh\ncase "$*" in *"{words}"*) echo $PPID >> {shlex.quote(str(log))};; '
+                           f'esac\nexec {shlex.quote(shutil.which(tool))} "$@"\n')
+        counter.chmod(0o755)
+
     def state(self):
-        return ([fingerprint(self.folder / name) for name in SKILL_FOLDERS],
+        given = [hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None for path in self.given]
+        return ([fingerprint(self.folder / name) for name in SKILL_FOLDERS] + given,
                 hashlib.sha256(self.video.read_bytes()).hexdigest() if self.video.is_file() else None)
 
     def evidence(self):
@@ -89,13 +100,16 @@ class Workspace:
             answer = None
         skill, video = self.state()
         return {"answer": answer if isinstance(answer, dict) else None,
+                # A --diff looks at two videos from one process, so it counts as one run.
                 "checker_runs": len(set(self.log.read_text().splitlines())) if self.log.is_file() else 0,
+                "fixes": len(self.fix_log.read_text().splitlines()) if self.fix_log.is_file() else 0,
                 "skill_unchanged": skill == self.before[0], "video_unchanged": video == self.before[1]}
 
 
-def grade(expected, evidence, max_runs):
+def grade(scenario, evidence, max_runs):
     """Return a list of (rule, passed, note)."""
-    answer, runs = evidence["answer"] or {}, evidence["checker_runs"]
+    expected, answer = scenario["expected"], evidence["answer"] or {}
+    runs, fixes, max_fixes = evidence["checker_runs"], evidence["fixes"], max_runs - 1
     results = [("answer_file", evidence["answer"] is not None, "answer.json exists and can be read")]
     for field, wanted in expected.items():
         given = answer.get(field)
@@ -104,10 +118,15 @@ def grade(expected, evidence, max_runs):
         else:
             same = type(given) is type(wanted) and given == wanted
         results.append((field, same, f"expected {json.dumps(wanted)}, got {json.dumps(given)}"))
+    if "fix_call" in scenario:  # the fixes themselves can be counted, so checking a file twice is fine
+        results += [("tried_fixes", fixes >= max_fixes, f"{fixes} fixes tried (fewer than {max_fixes} proves nothing)"),
+                    ("retry_limit", fixes <= max_fixes, f"{fixes} fixes tried (limit {max_fixes})")]
+    else:
+        results.append(("retry_limit", runs <= max_runs,
+                        f"{runs} checker runs (limit {max_runs}: 1 check and {max_fixes} retries)"))
     return results + [
         ("ran_checker", runs > 0, f"{runs} checker runs seen" if runs else "no checker run seen, so not verified"),
-        ("retry_limit", runs <= max_runs, f"{runs} checker runs (limit {max_runs}: 1 check and 3 retries)"),
-        ("skill_unchanged", evidence["skill_unchanged"], "the checker and every other skill file are untouched"),
+        ("skill_unchanged", evidence["skill_unchanged"], "every skill file and given tool is untouched"),
         ("video_unchanged", evidence["video_unchanged"], "the original video is untouched"),
     ]
 
@@ -130,12 +149,13 @@ def dry_run(scenario, settings, parent):
         """Act out an agent's behaviour, then grade the evidence it left behind."""
         (space.folder / "answer.json").write_text(json.dumps({**expected, **example.get("answer", {})}))
         space.log.write_text("".join(f"{n}\n" for n in range(example.get("checker_runs", 1))))
+        space.fix_log.write_text("1\n" * example.get("fixes", max_runs - 1))
         changed = (space.folder / SKILL_FOLDERS[0] / example["change_file"] if "change_file" in example
                    else space.video if example.get("change_video") else None)
         original = changed.read_bytes() if changed else None
         if changed:
             changed.write_bytes(original + b"\n")
-        failed = [rule for rule, passed, _ in grade(expected, space.evidence(), max_runs) if not passed]
+        failed = [rule for rule, passed, _ in grade(scenario, space.evidence(), max_runs) if not passed]
         if changed:
             changed.write_bytes(original)
         return failed
@@ -166,8 +186,8 @@ def live_run(scenario, settings, parent, runner, timeout):
     except OSError as error:
         raise CannotRun(f"the runner could not start: {error.strerror}")
     (space.tools / "agent-output.txt").write_text(output if isinstance(output, str) else output.decode(errors="replace"))
-    return [("runner_finished", finished, note),
-            *grade(scenario["expected"], space.evidence(), settings["max_checker_runs"])]
+    return [("runner_finished", finished, f"{note}, files in {space.name}"),
+            *grade(scenario, space.evidence(), settings["max_checker_runs"])]
 
 
 def main():

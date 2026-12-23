@@ -156,7 +156,7 @@ python3 scripts/validate_skill.py
 
 ## Test an AI agent with it
 
-The `evals` folder has 6 made-up situations that test whether an agent really follows the skill: does it report honestly, stop after 3 retries and leave the checker alone? This free version uses no AI and only checks that the test setup works:
+The `evals` folder has 7 made-up situations that test whether an agent really follows the skill: does it report honestly, stop after 3 retries and leave the checker alone? This free version uses no AI and only checks that the test setup works:
 
 ```bash
 python3 scripts/run_evals.py --mode dry-run
