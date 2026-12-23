@@ -31,6 +31,7 @@
 ## Open-source ready
 
 - [x] One JSON file per app in `platforms/`, checked automatically
+- [x] `pip install .` gives a `shorts-qa` command
 
 ## Still open
 
@@ -40,4 +41,5 @@
 - [ ] Run `skills-ref validate` (not installed)
 - [ ] Human review, then update the "pending" line in the README
 - [ ] Decide whether to publish on GitHub
+- [ ] v1.0.0 on PyPI: check that the name is free, remove the "Do Not Upload" line, add the project link, and make the README links work there
 - [ ] When the repo goes public, make the `test` check required before merging to `main`. GitHub does not offer this for private repos on the free plan.

@@ -22,9 +22,12 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-import compare
-import html_report
-import presets
+if __package__:  # installed with pip
+    from . import compare, html_report, presets
+else:  # run straight from the scripts folder
+    import compare
+    import html_report
+    import presets
 
 WIDTH, HEIGHT = 1080, 1920
 MIN_WIDTH = 720          # 9:16 videos at least this wide only get a WARN for their size

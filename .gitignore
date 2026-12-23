@@ -24,5 +24,12 @@ tmp/
 __pycache__/
 *.pyc
 
+# Python packaging
+build/
+dist/
+*.egg-info/
+.venv/
+venv/
+
 # macOS
 .DS_Store

@@ -91,7 +91,11 @@ GitHub runs the automatic tests on Linux, and they are also run by hand on macOS
 
 ## Install
 
-Download this folder and open a terminal inside it. Then copy the skill into **your own project**, replacing `/path/to/your-project`.
+Download this folder and open a terminal inside it. Then pick one or both.
+
+### As a skill for your AI assistant
+
+Copy the skill into **your own project**, replacing `/path/to/your-project`.
 
 **Claude Code** (`.claude/skills/`):
 
@@ -108,6 +112,25 @@ mkdir -p "$DEST" && cp -R SKILL.md LICENSE scripts platforms references examples
 ```
 
 Then ask your assistant: *"Is this short ready to post? my-video.mp4"*
+
+### As a `shorts-qa` command
+
+This makes a private Python environment and installs the command in it, so nothing else on your computer changes:
+
+```bash
+python3 -m venv ~/.shorts-qa
+~/.shorts-qa/bin/pip install .
+```
+
+Then check a video from any folder:
+
+```bash
+~/.shorts-qa/bin/shorts-qa my-video.mp4
+```
+
+It takes the same options as the script. You still need ffmpeg, but no other Python packages come with it.
+
+**Coming in v1.0.0:** `pip install shorts-qa`, with no download step. It is not on PyPI yet, so don't run that before then.
 
 ## Use the checker by itself
 

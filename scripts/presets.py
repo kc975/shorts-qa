@@ -4,7 +4,9 @@ import json
 import re
 from pathlib import Path
 
-FOLDER = Path(__file__).resolve().parent.parent / "platforms"
+HERE = Path(__file__).resolve().parent
+# pip puts the presets next to this file. In the skill folder they are one level up.
+FOLDER = HERE / "platforms" if (HERE / "platforms").is_dir() else HERE.parent / "platforms"
 ZONE_COLORS = {"buttons": "red", "caption": "orange", "top": "dodgerblue"}
 FIELDS = {"name", "source", "zones"}
 SIDES = ("x", "y", "width", "height")

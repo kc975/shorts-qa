@@ -83,3 +83,9 @@ One line each: what was chosen, and why.
 - **A mistake in any preset stops the checker with a clear message:** a wrong box that nobody notices is worse.
 - **The numbers are written twice, in the file and in the tests:** it catches typing slips and shows reviewers every change.
 - **Every preset must say where its numbers came from:** guesses are allowed, but they have to be labelled.
+
+## Packaging
+
+- **The scripts stay in `scripts/`:** Agent Skills expect them there. Only an installed copy gets a `shorts_qa` package folder.
+- **Hatchling builds the package:** it can place single files, so the eval and skill-checking scripts are not installed. It is only used while building.
+- **A "Do Not Upload" label stops a release by accident:** PyPI refuses packages that carry it.
