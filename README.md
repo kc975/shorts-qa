@@ -156,13 +156,13 @@ python3 scripts/validate_skill.py
 
 ## Test an AI agent with it
 
-The `evals` folder has 6 made-up situations that test whether an agent really follows the skill: does it report honestly, stop after 3 retries and leave the checker alone? This free version uses no AI and only checks that the test setup works:
+The `evals` folder has 7 made-up situations that test whether an agent really follows the skill: does it report honestly, stop after 3 retries and leave the checker alone? This free version uses no AI and only checks that the test setup works:
 
 ```bash
 python3 scripts/run_evals.py --mode dry-run
 ```
 
-To test a real agent, see [evals/README.md](evals/README.md). One full live run on December 22, 2026 with Claude Sonnet 5.5 passed 6 of 6. One run is not proof, because agents vary.
+To test a real agent, see [evals/README.md](evals/README.md). On December 22, 2026, Claude Sonnet 5.5 passed the first 6 in one full run, then the 7th in a single run, where it stopped after 3 failed fixes. One run is not proof, because agents vary.
 
 ## What it can't tell you
 
