@@ -1,6 +1,6 @@
 # Platform presets
 
-Each JSON file here is one app. The file name is what people type after `--platform`, so `shorts.json` becomes `--platform shorts`. The checker finds new files by itself, and no code needs to change.
+Each JSON file here is one app. The file name is what people type after `--platform`, so `shorts.json` becomes `--platform shorts`. The checker finds new files by itself, so it never needs to change.
 
 ## Example
 

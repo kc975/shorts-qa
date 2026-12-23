@@ -5,7 +5,7 @@ Thanks for helping! Small, focused changes are the easiest to review.
 ## Before you start
 
 - For anything bigger than a typo, open an issue first so we can agree on the idea.
-- You need Python 3.9 or newer, plus `ffmpeg` and `ffprobe`. There are no Python packages to install.
+- You need Python 3.9 or newer, plus `ffmpeg` and `ffprobe`. You don't need to install any Python packages.
 - Name the folder `shorts-qa`. The skill check fails if it has another name.
 
 ## Make a change
@@ -50,7 +50,7 @@ python3 -m unittest discover -s tests -v
 python3 scripts/run_evals.py --mode dry-run
 ```
 
-GitHub runs the same three checks on every pull request. None of them use AI or cost money.
+GitHub runs the same three checks on every pull request, and also tries a `pip` install. None of them use AI or cost money.
 
 ## Ground rules
 

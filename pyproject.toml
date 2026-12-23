@@ -1,0 +1,38 @@
+[build-system]
+requires = ["hatchling>=1.26"]
+build-backend = "hatchling.build"
+
+[project]
+name = "shorts-qa"
+version = "0.3.0"  # keep in step with SKILL.md
+description = "Check vertical short videos on your own computer with ffmpeg. No AI and no internet needed."
+readme = "README.md"
+requires-python = ">=3.9"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "shorts-qa contributors" }]
+keywords = ["ffmpeg", "video", "shorts", "reels", "tiktok"]
+dependencies = []
+classifiers = [
+    "Private :: Do Not Upload",  # PyPI refuses this. Remove it for the v1.0.0 release.
+    "Environment :: Console",
+    "Programming Language :: Python :: 3",
+    "Topic :: Multimedia :: Video",
+]
+
+[project.scripts]
+shorts-qa = "shorts_qa.check_short:main"
+
+[project.urls]
+Source = "https://github.com/kc975/shorts-qa"
+
+# The scripts stay where Agent Skills expect them. Only an installed copy gets a package folder.
+[tool.hatch.build.targets.wheel.force-include]
+"scripts/check_short.py" = "shorts_qa/check_short.py"
+"scripts/compare.py" = "shorts_qa/compare.py"
+"scripts/html_report.py" = "shorts_qa/html_report.py"
+"scripts/presets.py" = "shorts_qa/presets.py"
+"platforms" = "shorts_qa/platforms"
+
+[tool.hatch.build.targets.sdist]
+only-include = ["scripts", "platforms"]
