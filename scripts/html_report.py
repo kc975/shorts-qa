@@ -136,14 +136,15 @@ def video_page(report, stills, platform, colors):
              f"sound {sound['lufs']:.1f} LUFS" if sound.get("lufs") is not None else "no sound measured",
              f"safe zones for {platform['name']}"]
     todo = sorted((i for i in report["checks"] if i["fix"]), key=lambda i: i["status"] != "FAIL")
-    fixes = "".join(f"<li>{badge(i['status'], True)} <strong>{escape(i['name'])}:</strong> {escape(i['fix'])}</li>"
-                    for i in todo)
+    fixes = "".join(f"<li>{badge(i['status'], True)} <strong>{escape(i['name'])}:</strong> "
+                    f"{escape(i['detail'])}. {escape(i['fix'])}</li>" for i in todo)
     rows = "".join(f"<tr><td class=\"nowrap\">{badge(i['status'], True)}</td><td>{escape(i['name'])}</td>"
                    f"<td>{escape(i['detail'])}</td></tr>" for i in report["checks"])
     return page(f"shorts-qa: {report['file']}", "\n".join([
         f"<div class=\"top\">{badge(report['result'])}<h1>{escape(report['file'])}</h1></div>",
         f"<p class=\"soft\">{escape(' · '.join(facts))}</p>", settings_line(report),
-        "<h2>What to fix</h2>", f'<ol class="fixes">{fixes}</ol>' if fixes else "<p>Nothing to fix.</p>",
+        "<h2>What to fix</h2>", f'<ol class="fixes">{fixes}</ol>' if fixes else
+        "<p>No technical problems found. Next, look at the pictures below: is any text or face inside a box?</p>",
         timeline(report), stills_section(stills, platform, colors),
         "<h2>All checks</h2>",
         f'<div class="scroll"><table><tr><th>Status</th><th>Check</th><th>Result</th></tr>{rows}</table></div>',

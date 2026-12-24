@@ -70,6 +70,9 @@ class HtmlTests(CheckerCase):
         for item in report["checks"]:
             self.assertIn(item["detail"], text)
             self.assertIn(item["fix"] or "", text)
+        for item in report["checks"]:  # the fix list says when, so nobody has to look it up in the table
+            if item["fix"]:
+                self.assertIn(f"</strong> {item['detail']}. {item['fix']}</li>", text)
         self.assertRegex(text, r'class="silent" style="left:37\.\d+%;width:2[45]\.\d+%"')
         self.assertIn('class="frozen" style="left:0.00%', text)
 

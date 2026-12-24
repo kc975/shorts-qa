@@ -59,6 +59,7 @@ shorts-qa report: sample-fail.mp4
 RESULT: FAIL
 ```
 
+- **PASS** means these checks found no problem. It doesn't mean the video is good, or that no text is hidden behind app buttons.
 - **FAIL** means fix it first.
 - **WARN** means take a look, because it might be on purpose.
 - **NOTE** means good to know, but nothing is wrong. It never changes the result.
