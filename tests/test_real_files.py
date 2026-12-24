@@ -125,7 +125,7 @@ class FileNameTests(CheckerCase):
         page = (self.tmp / "shorts-qa-frames" / "shorts-qa-report.html").read_text(encoding="utf-8")
         self.assertIn("&lt;b&gt;", page)
         self.assertNotIn("<b>", page)
-        self.assertEqual(page.count("data:image/jpeg;base64,/9j/"), 5)
+        self.assertEqual(page.count("data:image/jpeg;base64,/9j/"), 5 + 4)  # the stills, and one for each shot
 
     def test_name_the_terminal_cannot_show(self):
         shutil.copy(self.good, self.tmp / self.ODD)
@@ -158,7 +158,7 @@ class FileNameTests(CheckerCase):
             with self.subTest(folder=folder):
                 self.assert_output(self.local("good.mp4", "--frames-dir", folder, "--html"), 0, "RESULT: PASS")
                 page = (self.tmp / folder / "shorts-qa-report.html").read_text(encoding="utf-8")
-                self.assertEqual(page.count("data:image/jpeg;base64,/9j/"), 5)
+                self.assertEqual(page.count("data:image/jpeg;base64,/9j/"), 5 + 4)  # the stills, and one for each shot
 
     def test_empty_pictures_folder_name_means_the_current_folder(self):
         self.assert_output(self.local("good.mp4", "--frames-dir", "", "--html"), 0, "RESULT: PASS")
@@ -344,7 +344,7 @@ class BadFileTests(CheckerCase):
         for limit in ("180", "4"):
             args = check_short.build_parser().parse_args(["x", "--max-duration", limit])
             with mock.patch.object(check_short, "extract_frames", return_value=([], [])) as extract:
-                check_short.check(self.good, self.tmp / "unused", args)
+                check_short.check(self.good, self.tmp, args)
             self.assertIsNone(extract.call_args.args[-1], limit)
 
     def test_cut_off_needs_damage_and_a_missing_end(self):

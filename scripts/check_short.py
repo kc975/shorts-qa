@@ -989,16 +989,22 @@ def find_tools():
     return {name: os.path.abspath(path) for name, path in tools.items()}
 
 
-def check(video, folder, args):
-    """Check one video and save its pictures in `folder`. Return the report as a dictionary, and the shot pictures."""
-    tools = find_tools()
-    ffmpeg = tools["ffmpeg"]
+def must_exist(video):
+    """Say what is wrong with a mistyped name before anything from an earlier run is touched."""
     video = Path(video)
     if os.path.isdir(video):
         raise CannotCheck(f"'{video.resolve().name}' is a folder. Use --batch to check a folder.")
     if not os.path.isfile(video):  # unlike Path.is_file, this copes with names that are too long
         raise CannotCheck(f"no file found named '{video.name}'. Check the spelling, or type where it is, such as "
                           "Downloads/my-video.mp4. In most terminals you can drag the file into the window instead.")
+
+
+def check(video, folder, args):
+    """Check one video and save its pictures in `folder`. Return the report as a dictionary, and the shot pictures."""
+    tools = find_tools()
+    ffmpeg = tools["ffmpeg"]
+    video = Path(video)
+    must_exist(video)
     video = video.resolve()
 
     info = probe(tools["ffprobe"], video)
@@ -1193,14 +1199,16 @@ class FriendlyParser(argparse.ArgumentParser):
         self.exit(2, f"ERROR: {message}.\nTo see every option, add --help.\n")
 
 
-def earlier_results(args):
-    """Return the folders this run will write to that already hold a report."""
+def announce_replacing(args):
+    """Say so when this run writes to a folder that already holds a report."""
     top = Path(args.frames_dir)
     if args.batch:
-        folders = [top / name for name in os.listdir(args.batch)] if os.path.isdir(args.batch) else []
+        folders = [top / name for name in os.listdir(args.batch)]
     else:
         folders = [top / "old", top / "new"] if args.diff else [top]
-    return [folder for folder in folders if (folder / SHEET_NAME).is_file() or (folder / HTML_NAME).is_file()]
+    if any((folder / name).is_file() for folder in folders for name in (SHEET_NAME, HTML_NAME)):
+        print(f"Replacing the results of an earlier run in the folder '{Path(args.frames_dir).name}'. "
+              "To keep both next time, add --frames-dir and a new folder name.", file=sys.stderr)
 
 
 def build_parser(platform="shorts"):
@@ -1251,6 +1259,9 @@ def save_page(page, text):
 
 
 def run_single(args):
+    find_tools()
+    must_exist(args.video)
+    announce_replacing(args)
     page = html_target(args, args.video)
     report, shots = check(args.video, args.frames_dir, args)
     if page:
@@ -1274,6 +1285,7 @@ def run_batch(args):
         raise CannotCheck(f"the folder '{Path(args.batch).name}' cannot be opened ({error.strerror}).")
     if not videos:
         raise CannotCheck(f"no videos found directly inside '{Path(args.batch).resolve().name}'.")
+    announce_replacing(args)
     page = html_target(args, *videos)
 
     def check_one(video):
@@ -1295,6 +1307,12 @@ def run_batch(args):
 
 
 def run_diff(args):
+    find_tools()
+    try:
+        must_exist(args.diff[1])
+    except CannotCheck as problem:
+        raise CannotCheck(f"new video: {problem}")
+    announce_replacing(args)
     reports = []
     for label, video in zip(("old", "new"), args.diff):
         try:
@@ -1335,9 +1353,6 @@ def main():
     if args.min_duration > args.max_duration:
         parser.error("--min-duration cannot be larger than --max-duration")
     try:
-        if earlier_results(args):
-            print(f"Replacing the results of an earlier run in the folder '{Path(args.frames_dir).name}'. "
-                  "To keep both next time, add --frames-dir and a new folder name.", file=sys.stderr)
         mode = run_batch if args.batch else run_diff if args.diff else run_single
         report, show, page = mode(args)
     except CannotCheck as problem:

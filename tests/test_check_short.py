@@ -52,6 +52,18 @@ class ReportTests(CheckerCase):
         self.assertIn("Replacing the results of an earlier run in the folder 'twice'", second.stderr)
         self.assert_output(second, 0)  # also checks that no folder path is shown
 
+    def test_a_mistyped_name_leaves_the_earlier_results_alone(self):
+        folder = self.tmp / "kept"
+        self.check(self.good, "--html", "--frames-dir", str(folder))
+        before = {file.name: file.read_bytes() for file in folder.iterdir()}
+        self.assertIn("shorts-qa-report.html", before)
+        for words in (["nope.mp4", "--html"], [str(self.tmp), "--html"], ["--diff", str(self.good), "nope.mp4"]):
+            with self.subTest(words):
+                run = self.check(*words, "--frames-dir", str(folder))
+                self.assertEqual(run.returncode, 2)
+                self.assertNotIn("Replacing", run.stderr)
+                self.assertEqual({file.name: file.read_bytes() for file in folder.iterdir()}, before)
+
     def test_report_says_what_was_not_checked(self):
         lines = self.check(self.good).stdout.splitlines()
         start = lines.index("Not checked, so please look and listen yourself:")
