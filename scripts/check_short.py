@@ -105,7 +105,7 @@ METER_SECONDS = 0.4     # the loudness meter looks this far back each time
 SIDE_GAP = 15           # one side this many dB quieter than the other is nearly gone
 MONO_LOSS = 10          # losing this many dB when both sides are added together means they cancel out
 LOW_RATE = 22050        # sound stored at a lower rate than this has no clear high notes, like a phone call
-BROKEN_PARTS = 3        # this many pieces that can't be decoded is damage, not a rough start
+BROKEN_PARTS = 2        # this many damaged pieces is worth a warning. Healthy clips, even roughly trimmed ones, had none
 
 MAX_LISTED = 10         # silent or still stretches to write out before only counting the rest
 LONG_VIDEO = 300        # tell people to wait if there is more than this many seconds to scan
@@ -408,7 +408,7 @@ def scan_picture(ffmpeg, video, stream, seconds, max_static, shape=tuple(presets
                f"scale={tiny[0]}:{tiny[1]},format=gray,settb=1/25,setpts=N,fps=25")
     try:
         with tempfile.TemporaryDirectory() as folder:
-            result = run([ffmpeg, "-v", "repeat+error", "-nostdin", *LOCAL_ONLY, "-t", f"{seconds:.3f}",
+            result = run([ffmpeg, "-v", "repeat+level+warning", "-nostdin", *LOCAL_ONLY, "-t", f"{seconds:.3f}",
                           "-i", str(video), "-map", f"0:{stream['index']}", "-vf", filters,
                           "-r", "25", "-f", "rawvideo", "small.raw"], folder=folder, seconds=seconds)
             small = Path(folder, "small.raw")
@@ -435,7 +435,7 @@ def scan_picture(ffmpeg, video, stream, seconds, max_static, shape=tuple(presets
     if result.returncode != 0 or at is None:
         raise CannotCheck("ffmpeg could not scan the picture. The file may be damaged.")
     # A held last frame can also end early, so only call it cut off if ffmpeg reported damage too.
-    stops = round(at, 2) if result.stderr.strip() and seconds - at > MISSING_END + gap else None
+    stops = round(at, 2) if re.search(r"\[(error|fatal)\]", result.stderr) and seconds - at > MISSING_END + gap else None
     frozen = [pair for pair in gaps(frozen, seconds) if round(pair[1] - pair[0], 2) >= max_static]
     size = tiny[0] * tiny[1]
     copies = [raw[start:start + size] for start in range(0, len(raw), size)][:len(times)]
@@ -632,7 +632,7 @@ def glitch_result(copies, times, seconds, across, bar_sides="", broken=0):
     `across` is how wide the tiny copies are. `bar_sides` names the sides Black bars already reported.
     A completely black picture can't count as either one, so black scenes are not reported twice.
     """
-    damage = [f"{broken} pictures are damaged, so parts may look blocky or freeze"] if broken >= BROKEN_PARTS else []
+    damage = [f"about {broken} pictures are damaged, so parts may look blocky or freeze"] if broken >= BROKEN_PARTS else []
     if not copies:
         return ("WARN" if damage else "PASS",
                 "; ".join([*damage, "the rest was not checked, because the small copies did not match the video"]),
@@ -705,11 +705,12 @@ def scan_sound(ffmpeg, video, stream, seconds, max_silence):
 
 
 def broken_parts(messages):
-    """Count the pieces ffmpeg could not decode. (The second wording is from ffmpeg 6.0 and older.)
+    """Count the pieces ffmpeg could not decode, or only in part. (The second wording is from ffmpeg 6.0 and older.)
 
     The scans use "repeat", or ffmpeg would shorten the list to "Last message repeated 4 times".
     """
-    return messages.count("Error submitting packet to decoder") + messages.count("Error while decoding stream")
+    return sum(map(messages.count, ("Error submitting packet to decoder", "Error while decoding stream",
+                                    "corrupt decoded frame")))
 
 
 def quiet_parts(meter, lufs):
@@ -990,13 +991,20 @@ def find_tools():
 
 
 def must_exist(video):
-    """Say what is wrong with a mistyped name before anything from an earlier run is touched."""
+    """Say what is wrong with a mistyped name."""
     video = Path(video)
     if os.path.isdir(video):
         raise CannotCheck(f"'{video.resolve().name}' is a folder. Use --batch to check a folder.")
     if not os.path.isfile(video):  # unlike Path.is_file, this copes with names that are too long
         raise CannotCheck(f"no file found named '{video.name}'. Check the spelling, or type where it is, such as "
                           "Downloads/my-video.mp4. In most terminals you can drag the file into the window instead.")
+
+
+def must_open(video):
+    """Make sure this really is a video before anything from an earlier run is replaced."""
+    tools = find_tools()
+    must_exist(video)
+    main_video_stream(probe(tools["ffprobe"], Path(video).resolve()))
 
 
 def check(video, folder, args):
@@ -1259,8 +1267,7 @@ def save_page(page, text):
 
 
 def run_single(args):
-    find_tools()
-    must_exist(args.video)
+    must_open(args.video)
     announce_replacing(args)
     page = html_target(args, args.video)
     report, shots = check(args.video, args.frames_dir, args)
@@ -1309,7 +1316,7 @@ def run_batch(args):
 def run_diff(args):
     find_tools()
     try:
-        must_exist(args.diff[1])
+        must_open(args.diff[1])
     except CannotCheck as problem:
         raise CannotCheck(f"new video: {problem}")
     announce_replacing(args)

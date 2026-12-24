@@ -169,7 +169,7 @@ Made-up clips showed that a dead left or right side, sides that cancel out, one 
 - **One side 15 dB quieter than the other is a WARN:** leaning a sound to one side by 6 dB is normal mixing.
 - **Sides that lose 10 dB when added together are a WARN:** two unrelated sounds lose 3 dB, so 10 means they cancel out. Many phones and speakers play both sides as one.
 - **A much quieter part is a NOTE, not a WARN:** a quiet line and a pause filled with soft music look the same to a meter, so it gives the times and lets a person listen.
-- **Damage needs three pieces that can't be decoded:** cutting a video without re-encoding can make ffmpeg complain once or twice, and nothing is wrong with it.
+- **Two damaged pieces are a WARN, one is not:** 83 made-up clips that were trimmed without re-encoding, some of them starting in the middle of a shot, had none. Small damage often gave only two. One could be a fluke in a camera or app that wasn't tried.
 - **Not done, voice against music:** telling a voice from music needs an AI model. A number that only looks like an answer would be worse than none.
 - **Not done, old distortion:** sound that was cut off and then turned down looks like loud, tightly mixed music. Every number tried either missed it or also flagged clean loud clips.
 

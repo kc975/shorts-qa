@@ -293,6 +293,19 @@ class BadFileTests(CheckerCase):
             self.assertIn(words, found[name]["detail"])
             self.assertIn("Export or download the file again", found[name]["fix"])
 
+    def test_a_little_damage_in_the_middle_warns(self):
+        whole, broken = self.tmp / "little.mp4", self.tmp / "little-broken.mp4"
+        ffmpeg("-i", self.good, "-c", "copy", "-movflags", "+faststart", whole)
+        data = bytearray(whole.read_bytes())
+        for part in (0.4, 0.5, 0.6):  # three small holes, where ffmpeg can still show most of the picture
+            at = int(len(data) * part)
+            data[at:at + 400] = bytes(n * 37 % 251 for n in range(400))
+        broken.write_bytes(data)
+        checks = {c["id"]: c for c in json.loads(self.check(broken, "--json").stdout)["checks"]}
+        damage = checks["glitches"]["data"]["broken_parts"] + checks["audio_track"]["data"]["broken_parts"]
+        self.assertGreaterEqual(damage, 2, checks["glitches"])
+        self.assertIn("WARN", (checks["glitches"]["status"], checks["audio_track"]["status"]))
+
     def test_held_picture_never_replaces_an_earlier_one(self):
         real = check_short.run
 
@@ -355,10 +368,11 @@ class BadFileTests(CheckerCase):
             with mock.patch.object(check_short, "run", return_value=result):
                 return check_short.scan_picture("ffmpeg", "clip.mp4", {"index": 0}, 8, 4)[3]
 
-        self.assertEqual(stops(10, 7, "some damage"), 7)
+        self.assertEqual(stops(10, 7, "[h264 @ 0x1] [error] some damage"), 7)
         self.assertIsNone(stops(10, 7, ""), "no damage was reported")
-        self.assertIsNone(stops(10, 7.9, "some damage"), "nothing is missing")
-        self.assertIsNone(stops(1, 7, "some damage"), "at 1 picture a second, the last one starts at 7s")
+        self.assertIsNone(stops(10, 7, "[swscaler @ 0x1] [warning] deprecated format"), "a warning is not damage")
+        self.assertIsNone(stops(10, 7.9, "[h264 @ 0x1] [error] some damage"), "nothing is missing")
+        self.assertIsNone(stops(1, 7, "[h264 @ 0x1] [error] some damage"), "at 1 picture a second, the last one starts at 7s")
 
     @unittest.skipIf(not hasattr(os, "geteuid") or os.geteuid() == 0, "an administrator can open every folder")
     def test_folder_that_cannot_be_opened(self):
