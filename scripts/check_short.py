@@ -84,6 +84,7 @@ SLAB_LIT = 0.05         # this share of the picture must stay lit outside it
 SLAB_ELSE = 0.2         # at most this share of the rest may change
 SLAB_MOVED = 0.2        # and little black may sit elsewhere in the next picture over, as a passing object would
 SLAB_JOIN = 0.5         # blinks closer together than this are listed as one stretch
+BAR_SAMPLES = 60        # look at this many pictures for bars, so a share is right to within 2 percent
 FREEZE_NOISE = 0.003    # differences smaller than this count as "nothing moved"
 SILENCE_DB = -40        # quieter than this counts as silence
 MUTE_DB = -45           # a track with a lower average is effectively mute
@@ -344,7 +345,8 @@ def scan_picture(ffmpeg, video, stream, seconds, max_static, shape=tuple(presets
     the tiny grey copies with their times, and how many pictures can't be decoded."""
     (width, height), tiny = scaled(shape, SAMPLE_SIDE), scaled(shape, SMALL_SIDE)
     filters = (f"{rotation(stream)[1]}setpts=PTS-STARTPTS,scale={width}:{height},format=yuv420p,"
-               f"freezedetect=n={FREEZE_NOISE}:d={max_static},"
+               # It can't see how long the last picture stays up, so ask for shorter ones and measure them below.
+               f"freezedetect=n={FREEZE_NOISE}:d={max_static * 0.75:.3f},"
                "select='gte(scene,0)',signalstats,metadata=print:file=-,"
                # Renumber the tiny copies, so ffmpeg writes one for each picture. It may repeat the last one.
                f"scale={tiny[0]}:{tiny[1]},format=gray,settb=1/25,setpts=N,fps=25")
@@ -378,6 +380,7 @@ def scan_picture(ffmpeg, video, stream, seconds, max_static, shape=tuple(presets
         raise CannotCheck("ffmpeg could not scan the picture. The file may be damaged.")
     # A held last frame can also end early, so only call it cut off if ffmpeg reported damage too.
     stops = round(at, 2) if result.stderr.strip() and seconds - at > MISSING_END + gap else None
+    frozen = [pair for pair in gaps(frozen, seconds) if round(pair[1] - pair[0], 2) >= max_static]
     size = tiny[0] * tiny[1]
     copies = [raw[start:start + size] for start in range(0, len(raw), size)][:len(times)]
     if len(raw) < size * len(times):  # some are missing, so they can't be matched to the pictures
@@ -385,20 +388,24 @@ def scan_picture(ffmpeg, video, stream, seconds, max_static, shape=tuple(presets
     flashes = [jump for jump in jumps if copies and is_flash(copies, times, jump)]
     cuts = [jump for jump in jumps if jump not in flashes]
     black = gaps(black_stretches(brightest, times, seconds, max_black), seconds)
-    return ([round(times[cut], 2) for cut in cuts], gaps(frozen, seconds), at, stops,
+    return ([round(times[cut], 2) for cut in cuts], frozen, at, stops,
             [round(times[flash], 2) for flash in flashes], black_ending(copies, brightest, times, cuts), black, (copies, times),
             broken_parts(result.stderr))
 
 
 def black_stretches(brightest, times, seconds, max_black):
-    """Return [start, end] for every completely black stretch of at least `max_black` seconds."""
+    """Return [start, end] for every completely black stretch of at least `max_black` seconds.
+
+    An ending may be twice as long, because fading out is normal. An opening may only be half as long,
+    because people decide in the first moment whether to keep watching.
+    """
     found, start = [], None
     for level, at in zip([*brightest, 255], [*times, seconds]):  # the extra bright one closes a black ending
         if level <= BLACK_LEVEL:
             start = at if start is None else start
         elif start is not None:
-            fades_out = at == seconds and start > 0  # ending on black is normal, so allow twice as long
-            if round(at - start, 2) >= max_black * (2 if fades_out else 1):
+            allowed = 0.5 if start == times[0] else 2 if at == seconds else 1
+            if round(at - start, 2) >= round(max_black * allowed, 2):
                 found.append([start, at])
             start = None
     return found
@@ -697,7 +704,7 @@ def describe(pairs):
 
 def sample_frames(ffmpeg, video, stream, seconds, sample):
     """Return small copies of frames spread evenly across the video, as raw RGB bytes. `sample` is their size."""
-    rate = max(8 / seconds, min(2, 40 / seconds))  # two a second, but never under 8 or over 40
+    rate = BAR_SAMPLES / seconds  # short videos may repeat a picture, which changes nothing
     width, height = sample
     result = run([ffmpeg, "-v", "error", "-nostdin", *LOCAL_ONLY, "-t", f"{seconds:.3f}",
                   "-i", str(video), "-map", f"0:{stream['index']}",
@@ -879,6 +886,8 @@ def fix_for(check_id, status, data, size):
         return "Turn the sound up, or check that the right audio track was exported."
     if check_id == "loudness" and (data["peak_db"] < CLIP_DB or data["clipped_share"] < CLIP_SHARE):
         return "Turn the sound up. Around -14 LUFS is a common target. If it is quiet on purpose, leave it."
+    if check_id == "black_scenes" and data["stretches"][0][0] == 0:
+        return "Cut the black off the start, so the first thing people see is the video. Check any other times too."
     if check_id == "glitches" and data["broken_parts"] >= BROKEN_PARTS:
         return "Export or download the file again, then watch it to the end."
     if check_id == "audio_track":
@@ -1105,8 +1114,8 @@ def build_parser(platform="shorts"):
     parser.add_argument("--max-static", type=positive, default=limits["max_static"], metavar="SEC",
                         help="warn if the picture freezes this long (default: %(default)s)")
     parser.add_argument("--max-black", type=positive, default=limits["max_black"], metavar="SEC",
-                        help="warn if the picture is completely black this long. An ending may be twice as long "
-                             "(default: %(default)s)")
+                        help="warn if the picture is completely black this long. An ending may be twice as long, "
+                             "and an opening only half as long (default: %(default)s)")
     parser.add_argument("--platform", choices=sorted(presets.load()), default="shorts",
                         help="where you will post it. Sets the safe zones, and for some the video shape "
                              "and the limits above (default: %(default)s)")

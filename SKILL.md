@@ -81,7 +81,7 @@ These are the limits for vertical and square videos. `youtube` wants 16:9 at 192
 | Loudness | Average below -45 dB (effectively mute) | Quieter than -20 LUFS, or peaks are cut off at 0 dB and may crackle. A part 12 LU quieter than the rest gets a NOTE with its times |
 | Dead air | | Silent for 0.8 seconds or more |
 | Cut pacing | | Never. Shots that average more than 3 seconds get a NOTE |
-| Black scenes | | Completely black for 1 second or more. At the very end, 2 seconds or more |
+| Black scenes | | Completely black for 1 second or more. At the very start half a second, and at the very end 2 seconds |
 | Frozen picture | | Nothing moves for 4 seconds or more |
 | Glitches | | An empty dark strip along one side for part of the video, a black block that flickers, or damaged pictures |
 | Key frames | A picture could not be saved | |
@@ -122,7 +122,7 @@ Wide videos are stacked top to bottom on the sheet. The others sit side by side.
 | `--max-duration SEC` | 180* | Longest allowed length. |
 | `--max-silence SEC` | 0.8* | Warn about silent gaps this long. |
 | `--max-static SEC` | 4* | Warn about frozen stretches this long. |
-| `--max-black SEC` | 1* | Warn about completely black stretches this long. An ending may be twice as long. |
+| `--max-black SEC` | 1* | Warn about completely black stretches this long. An ending may be twice as long, an opening only half as long. |
 | `--bar-check MODE` | `auto` | `strict` fails uncertain dark edges too. `off` skips the check. |
 | `--min-bar PERCENT` | 3 | Ignore bars thinner than this share of the picture. |
 | `--allow-silent` | off | Accept a video with no audio track, or a very quiet or mute one. |

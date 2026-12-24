@@ -110,6 +110,9 @@ One line each: what was chosen, and why.
 A private test of 30 clips found three misses: a black scene in the middle, a picture that ended before the sound, and very quiet sound. The limits below come from common practice, not from those clips.
 
 - **A black scene of 1 second gets a WARN:** quick fades last about half a second, and some delivery checks only look for 2 seconds or more. Normal YouTube uses 2, and an ending may be twice as long, because fading out is normal.
+- **A black opening only gets half that time:** people decide in the first moment whether to keep watching. Half a second leaves room for a normal fade-in.
+- **A still part is timed until its last picture leaves the screen:** a video that ended on exactly 4 still seconds used to pass, because only the start of the last picture was counted.
+- **Bars are measured on 60 pictures, not 2 a second:** with 16 pictures, bars in 52% of a short video were shown as 50% and only warned.
 - **A black scene is not also called frozen:** one problem should give one message.
 - **Quieter than -20 LUFS gets a WARN (it was -24 until round 2):** that is 6 dB under the common -14 target. At -24, a video at -23 passed even though it is clearly quieter than its neighbours. Below -24, the level US television aims for, it says "very quiet". `--allow-silent` accepts quiet sound too.
 - **Loudness is shown in LUFS, not as an average in dB:** it is closer to how loud people hear it, and other tools use it. The JSON still has both.
@@ -167,4 +170,4 @@ Made-up clips showed that a dead left or right side, sides that cancel out, one 
 - **A much quieter part is a NOTE, not a WARN:** a quiet line and a pause filled with soft music look the same to a meter, so it gives the times and lets a person listen.
 - **Damage needs three pieces that can't be decoded:** cutting a video without re-encoding can make ffmpeg complain once or twice, and nothing is wrong with it.
 - **Not done, voice against music:** telling a voice from music needs an AI model. A number that only looks like an answer would be worse than none.
-- **Not done, old distortion:** sound that was cut off and then turned down looks like loud, tightly mixed music. Every number tried also flagged clean loud clips.
+- **Not done, old distortion:** sound that was cut off and then turned down looks like loud, tightly mixed music. Every number tried either missed it or also flagged clean loud clips.

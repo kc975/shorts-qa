@@ -138,6 +138,15 @@ class BarTests(CheckerCase):
         video = self.make("part.mp4", video=f"{CUTS},{box},{box.replace('w=iw', 'y=1420:w=iw')}")
         self.assert_checks(video, "WARN", black_bars="WARN")
 
+    def test_share_of_frames_is_close_to_the_truth(self):
+        # Just over half must FAIL. With too few pictures it was rounded down to exactly half, which only warns.
+        for share, status in ((0.55, "FAIL"), (0.45, "WARN")):
+            with self.subTest(share):
+                box = f"drawbox=w=iw:h=500:t=fill:c=black:enable='gte(t,{8 * (1 - share) - 0.05})'"
+                video = self.make(f"share{share}.mp4", video=f"{CUTS},{box},{box.replace('w=iw', 'y=1420:w=iw')}")
+                data = self.assert_checks(video, status, black_bars=status)
+                self.assertAlmostEqual(data["black_bars"]["share_of_frames"], share, delta=0.02)
+
     def test_dark_bottom_edge_is_not_a_bar(self):
         dark = self.make("dark.mp4", video=f"{CUTS},drawbox=y=1500:w=iw:h=420:t=fill:c=black")
         self.assert_checks(dark, "PASS")
@@ -308,6 +317,20 @@ class MovementTests(CheckerCase):
         data = self.assert_checks(video, "WARN", frozen_picture="WARN", cut_pacing="NOTE")
         self.assert_near(data["frozen_picture"]["stretches"][0], [0, 8])
 
+    def test_a_still_part_counts_from_exactly_the_limit(self):
+        # The last picture stays up for one more moment after it starts, which used to be missed at the very end.
+        bars, moving = "smptebars=size=1080x1920:rate=10:duration=", "testsrc2=size=1080x1920:rate=10:duration=3"
+        for name, seconds, result in (("limit", 4, "WARN"), ("under", 3.8, "PASS")):
+            for place, order in (("end", "[a][b]"), ("start", "[b][a]")):
+                with self.subTest(name, place=place):
+                    video = self.make(f"{name}-{place}.mp4", video="null", seconds=seconds + 3,
+                                      picture=f"{moving}[a];{bars}{seconds}[b];{order}concat=n=2,format=yuv420p")
+                    found = {c["id"]: c for c in json.loads(self.check(video, "--json").stdout)["checks"]}
+                    self.assertEqual(found["frozen_picture"]["status"], result, found["frozen_picture"])
+                    if result == "WARN":
+                        start = 3 if place == "end" else 0
+                        self.assert_near(found["frozen_picture"]["data"]["stretches"][0], [start, start + 4], 0.05)
+
     def test_moving_shot_without_cuts_is_not_called_frozen(self):
         data = self.assert_checks(self.make("one_shot.mp4", video="null"), "PASS", cut_pacing="NOTE")
         self.assertEqual(data["cut_pacing"]["cuts"], [])
@@ -445,8 +468,13 @@ class BlackSceneTests(CheckerCase):
         self.assert_near(data["black_scenes"]["stretches"][0], [3, 5])
         self.assert_checks(video, "PASS", "--max-black", "2.5")
 
-    def test_black_opening_warns(self):
-        self.assert_checks(self.black("late.mp4", 0, 1.5), "WARN", black_scenes="WARN")
+    def test_black_opening_warns_sooner_than_other_black(self):
+        for length, result, expected in ((1.5, "WARN", {"black_scenes": "WARN"}), (0.5, "WARN", {"black_scenes": "WARN"}),
+                                         (0.4, "PASS", {})):
+            with self.subTest(length):
+                self.assert_checks(self.black(f"late{length}.mp4", 0, length), result, **expected)
+        self.assert_output(self.check(self.tmp / "late0.5.mp4"), 0, "completely black at 0.00s to 0.50s",
+                           "Cut the black off the start")
 
     def test_quick_dip_and_normal_ending_pass(self):
         self.assert_checks(self.black("dip.mp4", 3, 3.6), "PASS")
