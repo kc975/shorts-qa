@@ -800,7 +800,8 @@ def fix_for(check_id, status, data, size):
         "dead_air": "Trim the silent parts or fill them with sound.",
         "black_scenes": "Check that nothing is missing there. If the black is on purpose, leave it.",
         "frozen_picture": "Add a cut, zoom or movement during the still parts.",
-        "glitches": "Watch those times. Zoom the picture to fill any empty strip, and render a flickering part again.",
+        "glitches": "Watch those times. Zoom the picture to fill any empty strip, and render a flickering part again. "
+                    "If the strip is really something dark close to the camera, check that it doesn't block the view.",
         "key_frames": "The file may be cut off. Play it to the end and export it again. Also check for free disk space.",
     }[check_id]
 
