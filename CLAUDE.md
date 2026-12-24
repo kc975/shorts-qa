@@ -22,7 +22,7 @@ A portable Agent Skill that checks videos (vertical, wide or square) with a loca
 - Python 3.9+ standard library only. ffmpeg and ffprobe must be on the PATH.
 - Checker exit codes: 0 = PASS or WARN, 1 = FAIL, 2 = could not check.
 - `references/muted-first-checklist.md` is the review on mute. `references/taste-review.md` is the optional review by an AI model that can hear; it is only instructions, with no script.
-- The limits in the checker and in `scripts/presets.py`, and everything in `platforms/`, are estimates, not platform rules.
+- The limits in the checker and in `scripts/presets.py`, and the boxes in `platforms/`, are estimates, not platform rules. Only the longest lengths come from the apps' own help pages.
 - `pyproject.toml` lets `pip install .` make a `shorts-qa` command from the same scripts. A new script that the checker imports must be listed there too.
 - `.github/workflows/ci.yml` runs the validator, tests, a pip install and the offline evals on GitHub.
 - Milestones are in `PLAN.md`, choices in `DECISIONS.md`, stuck items in `BLOCKERS.md`.

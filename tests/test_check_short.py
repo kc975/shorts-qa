@@ -85,11 +85,25 @@ class PresetShapeTests(CheckerCase):
         report = json.loads(self.check(slow, "--platform", "youtube", "--json", "--max-duration", "5").stdout)
         self.assertEqual((report["result"], report["changed_settings"]), ("FAIL", {"max_duration": 5.0}))
 
+    def test_each_vertical_app_has_its_own_longest_length(self):
+        # Small and slow, so three minutes is quick to make. Only the length matters here.
+        video = self.make("long.mp4", "270x480", seconds=185, video="fps=2", sound="volume=1")
+        for platform, status, words in (("shorts", "FAIL", "allowed 3s to 180s"), ("tiktok", "PASS", "allowed 3s to 3600s"),
+                                        ("reels", "NOTE", "won't recommend reels over 3 minutes")):
+            with self.subTest(platform):
+                report = json.loads(self.check(video, "--platform", platform, "--json").stdout)
+                length = next(c for c in report["checks"] if c["id"] == "duration")
+                self.assertEqual(length["status"], status, length)
+                self.assertIn(words, length["detail"])
+                self.assertEqual(report["changed_settings"], {})
+
     def test_wrong_shape_suggests_the_apps_that_fit(self):
         wide = self.make("wide-hint.mp4", "1920x1080")
+        tall = [name for name, app in presets.load().items() if app["size"] == (1080, 1920)]  # a new app may join these
+        self.assertLessEqual({"reels", "shorts", "tiktok"}, set(tall))
         self.assert_output(self.check(wide), 1, "Export in a 9:16 vertical shape", "check it with --platform youtube.")
         self.assert_output(self.check(self.good, "--platform", "youtube"), 1, "Export in a 16:9 wide shape",
-                           "check it with --platform reels, shorts or tiktok.")
+                           f"check it with --platform {', '.join(tall[:-1])} or {tall[-1]}.")
         self.assertEqual(check_short.other_apps(2.35), "")
 
 

@@ -148,7 +148,7 @@ def video_page(report, stills, platform, colors):
         timeline(report), stills_section(stills, platform, colors),
         "<h2>All checks</h2>",
         f'<div class="scroll"><table><tr><th>Status</th><th>Check</th><th>Result</th></tr>{rows}</table></div>',
-        '<p class="soft">Made by shorts-qa on this computer. Limits are project defaults, not platform rules.</p>']))
+        '<p class="soft">Made by shorts-qa on this computer. Most limits are project defaults, not platform rules.</p>']))
 
 
 def batch_page(report, link_name):

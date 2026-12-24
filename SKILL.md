@@ -69,7 +69,7 @@ A `--diff` run counts as a re-check for the retry limit below.
 
 ## What the checker looks for
 
-These are the limits for vertical and square videos. `youtube` wants 16:9 at 1920x1080 or larger, and allows 3600 seconds, 2 seconds of silence, 2 seconds of black, 10 still seconds and 15 second shots.
+These are the limits for `shorts` and `square`. `reels` allows 1200 seconds, with a NOTE over 180 because Instagram won't recommend longer ones to new audiences. `tiktok` allows 3600. `youtube` wants 16:9 at 1920x1080 or larger, and allows 3600 seconds, 2 seconds of silence, 2 seconds of black, 10 still seconds and 15 second shots.
 
 | Check | FAIL | WARN |
 |---|---|---|
@@ -86,7 +86,7 @@ These are the limits for vertical and square videos. `youtube` wants 16:9 at 192
 | Glitches | | An empty dark strip along one side for part of the video, a black block that flickers, or damaged pictures |
 | Key frames | A picture could not be saved | |
 
-These limits are this project's starting points, not official platform rules. For short videos, aim for 1.5 to 3 seconds per shot. Faster than that is not flagged.
+The longest lengths come from each app's help pages (December 2026). The other limits are this project's starting points, not official platform rules. For short videos, aim for 1.5 to 3 seconds per shot. Faster than that is not flagged.
 
 Size and shape are judged as a viewer sees them, so sideways phone clips are turned upright first. Trust the reported size over the stored one.
 
@@ -128,6 +128,6 @@ Wide videos are stacked top to bottom on the sheet. The others sit side by side.
 | `--allow-silent` | off | Accept a video with no audio track, or a very quiet or mute one. |
 | `--version` | | Print the version and stop. |
 
-\* An app can have its own normal limit. `youtube` does.
+\* An app can have its own normal limit. `youtube`, `reels` and `tiktok` do.
 
 Sample reports: [PASS](examples/pass-report.md), [FAIL](examples/fail-report.md).

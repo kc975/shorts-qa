@@ -81,13 +81,15 @@ python3 scripts/check_short.py my-video.mp4 --platform tiktok --html
 
 | `--platform` | Video shape | Limits |
 |---|---|---|
-| `shorts` (the default), `reels`, `tiktok` | 1080x1920, vertical | 3 seconds to 3 minutes, fast pacing |
+| `shorts` (the default) | 1080x1920, vertical | 3 seconds to [3 minutes](https://support.google.com/youtube/answer/15424877), fast pacing |
+| `reels` | 1080x1920, vertical | Up to [20 minutes](https://help.instagram.com/225190788256708). Over 3 minutes you get a note, because Instagram won't recommend it to new audiences |
+| `tiktok` | 1080x1920, vertical | Up to [60 minutes](https://www.tiktok.com/support/faq_detail?id=7581821547946580492), the limit for uploads |
 | `youtube` | 1920x1080 or larger, wide | Up to an hour, with longer shots and pauses |
-| `square` | 1080x1080 | Same as the vertical ones |
+| `square` | 1080x1080 | Same as `shorts` |
 
 Pick the wrong one and the report suggests which to use. For a video over an hour, add `--max-duration` with a number of seconds. A long video can take a few minutes to check.
 
-**The box positions and limits are estimates.** They have not been compared with the real apps, which also change their layouts.
+**The longest lengths come from each app's own help page**, checked on December 24, 2026. Your account may have a shorter limit. The box positions and all other limits are estimates. They have not been compared with the real apps, which also change their layouts.
 
 Each app is one small file in [platforms](platforms/README.md), with its shape, limits and boxes, so [adding another one](CONTRIBUTING.md#add-a-platform-preset) needs no change to the checker.
 
@@ -123,7 +125,7 @@ It lists what was fixed, what is still there and what got worse, along with chan
 
 More limits to know about:
 
-- All limits, and the coloured areas, are this project's estimates, not official platform rules.
+- The coloured areas, and all limits except the longest lengths, are this project's estimates, not official platform rules.
 - Bars filled with blur, colour or text are not detected, and the cut count is an estimate.
 - It can't always tell black bars from a dark scene. When it isn't sure, it gives a WARN and says so instead of a FAIL.
 - A PASS means the file is technically fine, not that people will like the video. For an opinion on that, use the [taste review](references/taste-review.md).

@@ -5,7 +5,7 @@ One line each: what was chosen, and why.
 - **Subfolder named `shorts-qa`:** the skill standard needs the folder name to match the skill name.
 - **Python with no add-ons:** easier to read and test than a shell script, with nothing extra to install.
 - **Three results (PASS, FAIL, could not check):** a missing tool or broken file should never look like a bad video.
-- **Length limit of 3 to 180 seconds:** a simple, adjustable default; platform rules change and were not looked up (no network).
+- **Length limit of 3 to 180 seconds:** a simple, adjustable default. (Changed in round 2: `reels` and `tiktok` now have the limits from their own help pages.)
 - **No audio track is a FAIL:** it usually means an export mistake; `--allow-silent` covers silence on purpose.
 - **Five frames (start, 25%, 50%, 75%, end):** enough to follow the story without a pile of pictures.
 - **Sideways phone videos are judged as viewers see them:** otherwise good phone clips would fail.
@@ -97,7 +97,8 @@ One line each: what was chosen, and why.
 ## Video shapes
 
 - **A preset can set its own shape and limits:** a wide video could never pass before, and new shapes should not need new code.
-- **Presets that set nothing keep the old behaviour exactly:** results for Shorts, Reels and TikTok must not move.
+- **Presets that set nothing keep the old behaviour exactly:** results for existing apps must not move by accident.
+- **The longest lengths come from the apps' own help pages, read on December 24, 2026:** good 4-minute TikToks and Reels used to FAIL. TikTok says uploads can be 60 minutes. Instagram says 20 minutes, and that it won't recommend reels over 3 minutes to new audiences, so those get a NOTE. YouTube Shorts stay at 3 minutes.
 - **`youtube` has looser limits:** a normal YouTube video has longer shots, pauses and still parts. With the vertical limits, almost every one would get warnings.
 - **`youtube` stops at an hour:** that is the longest that was tried. A made-up 1080p video of that length took about 3 minutes and 640 MB of memory on one Mac. `--max-duration` raises the limit.
 - **Reports list the first 10 silent or still stretches and count the rest:** a long video can have dozens. The JSON always has them all.

@@ -1,6 +1,6 @@
 {
   "name": "YouTube Shorts",
-  "source": "Estimate. Not measured in the app.",
+  "source": "Zones are an estimate, not measured in the app. The length is from YouTube Help, December 2026: support.google.com/youtube/answer/15424877",
   "zones": {
     "buttons": {"x": 0.84, "y": 0.4, "width": 0.16, "height": 0.4},
     "caption": {"x": 0, "y": 0.8, "width": 1, "height": 0.2},
