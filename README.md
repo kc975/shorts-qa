@@ -113,13 +113,13 @@ It lists what was fixed, what is still there and what got worse, along with chan
 |---|---|
 | Wrong size, shape or length. A 720x1280 video only gets a WARN, and sideways phone clips are read the right way up. | Whether the video is creative, funny or worth watching |
 | Black bars around the picture | Whether an AI voice sounds natural |
-| Missing, very quiet or possibly distorted sound | Whether lips match the words |
+| Missing, quiet or cut-off (crackling) sound, a silent left or right side, and sound that vanishes on a one-speaker phone | Whether lips match the words |
 | Silent gaps, with exact times | A pause in the talking while music or background sound keeps playing |
 | Black scenes, and stretches where nothing moves | Whether a slow part is on purpose |
-| Short glitches: an empty dark strip along one side, or a black block that flickers | Other picture mistakes, such as hair or props that change between shots |
+| Short glitches: an empty dark strip along one side, a black block that flickers, or a damaged part of the file | Other picture mistakes, such as hair or props that change between shots |
 | The areas that apps often cover, drawn on five frames | Whether text or a face is inside those areas. You or your assistant need to look. |
 
-**Steady music or background sound can hide pauses.** The checker listens for near silence, so a gap in the voice with music under it is not reported.
+**The checker measures sound, but it can't listen.** It doesn't know which part is the voice. So it can't tell you that music covers the words, that a pause has music under it, or that sound was distorted before it was turned down. If one part is much quieter than the rest, it says when, so you know where to listen.
 
 More limits to know about:
 

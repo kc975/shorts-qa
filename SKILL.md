@@ -77,13 +77,13 @@ These are the limits for vertical and square videos. `youtube` wants 16:9 at 192
 | Aspect ratio | Not the app's shape | |
 | Duration | Outside 3 to 180 seconds, or the file is cut off | The sound goes on more than 1 second after the picture stops |
 | Black bars | Clear bars in more than half the frames, or an all-black picture | Clear bars in more than a tenth of the frames, or dark edges that might be a dark scene or black background |
-| Audio track | None | |
-| Loudness | Average below -45 dB (effectively mute) | Quieter than -24 LUFS, or peaks reach 0 dB and may distort |
+| Audio track | None | One side is silent or much quieter, the two sides cancel out on a one-speaker phone, part of the sound is damaged, or it is stored at under 22050 Hz |
+| Loudness | Average below -45 dB (effectively mute) | Quieter than -20 LUFS, or peaks are cut off at 0 dB and may crackle. A part 12 LU quieter than the rest gets a NOTE with its times |
 | Dead air | | Silent for 0.8 seconds or more |
 | Cut pacing | | Never. Shots that average more than 3 seconds get a NOTE |
 | Black scenes | | Completely black for 1 second or more. At the very end, 2 seconds or more |
 | Frozen picture | | Nothing moves for 4 seconds or more |
-| Glitches | | An empty dark strip along one side for part of the video, or a black block that flickers |
+| Glitches | | An empty dark strip along one side for part of the video, a black block that flickers, or damaged pictures |
 | Key frames | A picture could not be saved | |
 
 These limits are this project's starting points, not official platform rules. For short videos, aim for 1.5 to 3 seconds per shot. Faster than that is not flagged.
@@ -106,6 +106,7 @@ Wide videos are stacked top to bottom on the sheet. The others sit side by side.
 - Cuts in very dark footage are easy to miss, so its shots may look longer than they are.
 - A video longer than `--max-duration` is only scanned up to that limit, so later problems are not listed.
 - The cut count is an estimate. Fades and cuts between similar shots can be missed. A quick flash is ignored when the same picture comes back, but a flash between two different shots can count twice.
+- A pause in the voice while music plays, a voice buried under music, and sound that was distorted first and turned down later all measure as normal. Someone has to listen.
 - Only one audio track is measured: the one marked as the default, or the first if none is. Quiet background noise above -40 dB does not count as silence.
 
 ## Options

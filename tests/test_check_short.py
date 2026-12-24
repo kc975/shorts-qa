@@ -222,8 +222,10 @@ class SoundTests(CheckerCase):
         self.assert_checks(video, "FAIL", loudness="FAIL", dead_air="SKIP")
 
     def test_very_quiet_sound_warns_unless_allowed(self):
-        # The tone is about -18 LUFS. The limit is -24, so one clip is just inside and one is well outside.
-        self.assert_checks(self.make("soft.mp4", sound="volume=-4dB"), "PASS")
+        # The tone is about -18 LUFS. The limit is -20, so one clip is just inside and two are outside.
+        self.assert_checks(self.make("soft.mp4", sound="volume=-1dB"), "PASS")
+        self.assert_checks(self.make("low.mp4", sound="volume=-5dB"), "WARN", loudness="WARN")
+        self.assert_output(self.check(self.tmp / "low.mp4"), 0, "Loudness: quiet, ", "Turn the sound up.")
         video = self.make("faint.mp4", sound="volume=-14dB")
         data = self.assert_checks(video, "WARN", loudness="WARN")
         self.assertAlmostEqual(data["loudness"]["lufs"], -32, delta=1.5)
@@ -251,7 +253,47 @@ class SoundTests(CheckerCase):
         self.assert_output(self.check(video), 0, "but the picture stops at 5.00s and the sound goes on")
 
     def test_clipping_warns(self):
-        self.assert_checks(self.make("loud.mp4", sound="volume=40"), "WARN", loudness="WARN")
+        video = self.make("loud.mp4", sound="volume=40")
+        self.assert_checks(video, "WARN", loudness="WARN")
+        self.assert_output(self.check(video), 0, "peaks are cut off and may crackle", "before you export")
+
+    def test_loud_sound_that_only_touches_the_top_passes(self):
+        # Only about five samples reach 0 dB. Nobody can hear that, but the old check called it distorted.
+        video = self.make("full.mov", sound="aeval='if(between(t,3,3.0001),pow(-1,n),val(0))'", codec="pcm_s16le")
+        data = self.assert_checks(video, "PASS")["loudness"]
+        self.assertGreaterEqual(data["peak_db"], check_short.CLIP_DB)
+        self.assertGreater(data["clipped_share"], 0)
+
+    def test_left_and_right_problems_warn(self):
+        for name, pan, words in (("right", "c0=c0|c1=0*c0", "the right side is silent"),
+                                 ("left", "c0=0*c0|c1=c0", "the left side is silent"),
+                                 ("weak", "c0=c0|c1=0.1*c0", "the right side is 20 dB quieter"),
+                                 ("cancel", "c0=c0|c1=-1*c0", "cancel each other out")):
+            with self.subTest(name):
+                video = self.make(f"side-{name}.mp4", sound=f"volume=6dB,pan=stereo|{pan}")
+                self.assert_checks(video, "WARN", audio_track="WARN")
+                self.assert_output(self.check(video), 0, words, "set the voice to mono or centre it")
+
+    def test_normal_stereo_passes(self):
+        # A sound that leans to one side, and two different sounds, are ordinary mixing choices.
+        for name, sound in (("lean", "volume=6dB,pan=stereo|c0=c0|c1=0.4*c0"),
+                            ("two", "asplit[a][b];[b]afreqshift=shift=200[c];[a][c]join=inputs=2:channel_layout=stereo")):
+            with self.subTest(name):
+                self.assert_checks(self.make(f"{name}.mp4", sound=sound), "PASS")
+
+    def test_part_that_is_much_quieter_gets_a_note_with_times(self):
+        video = self.make("line.mp4", sound="volume=enable='between(t,3,6)':volume=-16dB")
+        data = self.assert_checks(video, "PASS", loudness="NOTE")["loudness"]
+        self.assert_near(data["quiet_parts"][0], [3, 6], 0.4)
+        self.assert_output(self.check(video), 0, "much quieter than the rest at ")
+        # A silent gap already has its own warning, so it is not listed twice.
+        gap = self.make("gap2.mp4", sound="volume=enable='between(t,3,5)':volume=0")
+        self.assertEqual(self.assert_checks(gap, "WARN", dead_air="WARN")["loudness"]["quiet_parts"], [])
+
+    def test_phone_quality_sound_warns(self):
+        video = self.make("phone.mp4", sound="aresample=8000")
+        self.assert_checks(video, "WARN", audio_track="WARN")
+        self.assert_output(self.check(video), 0, "only 8000 Hz", "44100 or 48000 Hz")
 
 
 class MovementTests(CheckerCase):

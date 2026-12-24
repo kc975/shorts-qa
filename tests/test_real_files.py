@@ -279,6 +279,20 @@ class BadFileTests(CheckerCase):
         for video in (whole, trimmed):
             self.assertFalse(check_short.is_cut_short(video), video.name)
 
+    def test_damage_in_the_middle_warns(self):
+        # The length is right and the file ends normally, so only the parts that can't be decoded give it away.
+        whole, broken = self.tmp / "sound.mp4", self.tmp / "middle.mp4"
+        ffmpeg("-i", self.good, "-c", "copy", "-movflags", "+faststart", whole)
+        data = bytearray(whole.read_bytes())
+        start = len(data) // 2
+        data[start:start + len(data) // 10] = b"\xff" * (len(data) // 10)
+        broken.write_bytes(data)
+        found = {c["id"]: c for c in json.loads(self.check(broken, "--json").stdout)["checks"]}
+        for name, words in (("glitches", "pictures are damaged"), ("audio_track", "part of the sound is damaged")):
+            self.assertEqual(found[name]["status"], "WARN", found[name])
+            self.assertIn(words, found[name]["detail"])
+            self.assertIn("Export or download the file again", found[name]["fix"])
+
     def test_held_picture_never_replaces_an_earlier_one(self):
         real = check_short.run
 
