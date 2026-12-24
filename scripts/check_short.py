@@ -65,6 +65,9 @@ FLASH_LIGHT = 25        # a flash changes the average brightness by at least thi
 FLASH_MATCH = 0.85      # how alike the pictures around a flash must be (1 = same)
 FLASH_TRACE = 0.75      # how much of the shot must still show through the flash itself (1 = all)
 FLASH_BLANK = 8         # or the flash is this close to one plain colour (0 to 255)
+SAME_SHOT = 0.8         # two pictures in a row this alike, apart from their brightness, show the same shot
+SAME_SHOT_LIGHT = 15    # and this much brighter or darker means a lamp flickered or something burst with light
+ECHO_MATCH = 0.5        # right after a cut, a picture this much like the last one belongs to that cut
 FADE_SECONDS = 1.0      # a fade to black can start this long before the black
 FADE_KEEP = 0.8         # a picture this bright, next to the brightest one before the fade, is clear enough
 STRIP_DARK = 48         # an empty strip is at least this dark (0 to 255)
@@ -441,7 +444,9 @@ def scan_picture(ffmpeg, video, stream, seconds, max_static, shape=tuple(presets
     copies = [raw[start:start + size] for start in range(0, len(raw), size)][:len(times)]
     if len(raw) < size * len(times):  # some are missing, so they can't be matched to the pictures
         copies = []
-    flashes = [jump for jump in jumps if copies and is_flash(copies, times, jump)]
+    if copies:
+        jumps = [jump for jump in jumps if not is_echo(copies, jumps, jump)]
+    flashes = [jump for jump in jumps if copies and (is_flash(copies, times, jump) or is_light_change(copies, jump))]
     cuts = [jump for jump in jumps if jump not in flashes]
     black = gaps(black_stretches(brightest, times, seconds, max_black), seconds)
     return ([round(times[cut], 2) for cut in cuts], frozen, at, stops,
@@ -508,6 +513,17 @@ def is_flash(copies, times, jump):
                         for copy in lit)):
             return True
     return False
+
+
+def is_echo(copies, jumps, jump):
+    """True if this is the second half of one cut. The first movement after a cut often scores as a jump too."""
+    return jump - 1 in jumps and likeness(copies[jump - 1], copies[jump]) >= ECHO_MATCH
+
+
+def is_light_change(copies, jump):
+    """True if only the light changed, such as a lamp that flickers or goes out. The shot goes on."""
+    before, now = copies[jump - 1], copies[jump]
+    return abs(light(now) - light(before)) >= SAME_SHOT_LIGHT and likeness(before, now) >= SAME_SHOT
 
 
 def black_ending(copies, brightest, times, cuts):
@@ -877,7 +893,7 @@ def pacing_result(cuts, flashes, seconds, max_shot=presets.LIMITS["max_shot"]):
     average = seconds / (len(cuts) + 1)
     shown = round(average, 1)  # judge the number people see, so the label and the result always agree
     detail = (f"about {shown:.1f}s per shot, {len(cuts)} cut{'' if len(cuts) == 1 else 's'} "
-              f"found{', not counting brief flashes' if flashes else ''} (slow above {max_shot:g}s)")
+              f"found{', not counting flashes or changing light' if flashes else ''} (slow above {max_shot:g}s)")
     return ("NOTE" if shown > max_shot else "PASS"), detail, {
         "average_shot_seconds": round(average, 2), "cuts": cuts, "ignored_flashes": flashes}
 
@@ -1041,6 +1057,9 @@ def check(video, folder, args):
     # Players start with the track marked as the default, which is not always the first one.
     audio = next((s for s in sounds if s.get("disposition", {}).get("default")), sounds[0] if sounds else None)
     sound = scan_sound(ffmpeg, video, audio, scan_seconds, args.max_silence) if audio else None
+    if sound and stops is not None:  # the silence after a cut-off is part of that problem, and trimming it won't help
+        sound["silent"] = [pair for pair in gaps(sound["silent"], max(stops, last))
+                           if round(pair[1] - pair[0], 2) >= args.max_silence]
     # Holding the last picture is fine, but a cut-off file looks similar, so the file has to prove it.
     held = (scan_seconds == video_seconds and video_seconds - last > HELD_END
             and picture_length(tools["ffprobe"], video, stream) >= video_seconds - HELD_END)
@@ -1124,7 +1143,7 @@ def not_checked(preset, pictures, covered, shot_count, sound, stopped_at):
         where = "The pictures could not be saved, so play the video and look"
     else:
         every = covered == shot_count
-        which = "the only shot" if shot_count == 1 else f"all {shot_count} shots" if every else f"{covered} of {shot_count} shots"
+        which = "the only shot" if shot_count == 1 else f"all {shot_count} shots it found" if every else f"{covered} of the {shot_count} shots it found"
         where = (f"Look inside the coloured boxes in {SHOTS_NAME} ({pictures} picture{'' if pictures == 1 else 's'}, "
                  f"from {which}). Text that comes and goes between pictures isn't in it")
     todo = [f"Whether {preset['name']} covers any text or faces with its own buttons. {where}."]

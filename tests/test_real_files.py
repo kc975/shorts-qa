@@ -279,6 +279,18 @@ class BadFileTests(CheckerCase):
         for video in (whole, trimmed):
             self.assertFalse(check_short.is_cut_short(video), video.name)
 
+    def test_silence_after_a_cut_off_is_not_a_second_problem(self):
+        # Only the missing end is silent in one file. The other one also has a real gap before it.
+        for name, sound, gaps in (("ends", "anull", 0), ("gap", "volume=0:enable='between(t,2,4)'", 1)):
+            with self.subTest(name):
+                whole, cut = self.tmp / f"{name}-whole.mp4", self.tmp / f"{name}-cut.mp4"
+                ffmpeg("-i", self.make(f"{name}.mp4", sound=sound), "-c", "copy", "-movflags", "+faststart", whole)
+                data = whole.read_bytes()
+                cut.write_bytes(data[:len(data) * 3 // 4])
+                found = {c["id"]: c for c in json.loads(self.check(cut, "--json").stdout)["checks"]}
+                self.assertEqual(found["duration"]["status"], "FAIL")
+                self.assertEqual(len(found["dead_air"]["data"]["gaps"]), gaps, found["dead_air"])
+
     def test_damage_in_the_middle_warns(self):
         # The length is right and the file ends normally, so only the parts that can't be decoded give it away.
         whole, broken = self.tmp / "sound.mp4", self.tmp / "middle.mp4"

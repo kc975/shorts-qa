@@ -17,7 +17,7 @@ shorts-qa report: sample-pass.mp4
 [PASS] Glitches: no one-sided strip or flickering black block found
 [PASS] Key frames: 5 stills and 1 safe-zone sheet saved
 Not checked, so please look and listen yourself:
-  - Whether YouTube Shorts covers any text or faces with its own buttons. Look inside the coloured boxes in shorts-qa-every-shot.jpg (5 pictures, from all 5 shots). Text that comes and goes between pictures isn't in it.
+  - Whether YouTube Shorts covers any text or faces with its own buttons. Look inside the coloured boxes in shorts-qa-every-shot.jpg (5 pictures, from all 5 shots it found). Text that comes and goes between pictures isn't in it.
   - Whether the words are clear over the music, and whether the voice sounds natural. Listen to the whole video once.
 RESULT: PASS
 ```

@@ -80,6 +80,9 @@ One line each: what was chosen, and why.
 
 - **If a video ends in black, the end still shows the last clear picture before it:** a black still hides what to check, and the report says when it moved. A file that is cut off still fails, because the normal end still has to save first.
 - **A flash is not a cut if the same picture comes back within 0.3 seconds:** the brightness must jump, the pictures around it must match, and the flash itself must be blank or still show the same shot. Without that last part, a quick cutaway to another shot was thrown away too. The limits came from one real Short, where the shots around a flash matched 94% or more, the flash itself 82% or more, and real cuts 68% or less, so they may need tuning.
+- **A lamp that flickers or goes out is not a cut either:** the two pictures match 80% or more apart from their brightness, and the brightness jumps by 15 or more. The limits are starting points and may need tuning. Two similar shots with the same light still count as a cut.
+- **One cut counts once:** when the new shot starts with a fast movement, ffmpeg also reports a jump on the picture after the cut. It is left out if that picture still looks like the first one of the new shot.
+- **Silence after a cut-off file's last sound is not called dead air:** the rest of the file is missing, so "trim the silent parts" was wrong advice.
 - **Sound that outlasts the picture gets its own note in the web report:** it used to be blamed on the length limit.
 
 ## Platform presets

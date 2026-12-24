@@ -105,7 +105,7 @@ Wide videos are stacked top to bottom on the sheet. The others sit side by side.
 - A black bars WARN about "dark areas" means the script could not tell bars from a dark scene. Look at the contact sheet before suggesting a crop. A picture with black on all four sides also gets this WARN.
 - Cuts in very dark footage are easy to miss, so its shots may look longer than they are.
 - A video longer than `--max-duration` is only scanned up to that limit, so later problems are not listed.
-- The cut count is an estimate. Fades and cuts between similar shots can be missed. A quick flash is ignored when the same picture comes back, but a flash between two different shots can count twice.
+- The cut count is an estimate. Fades and cuts between similar shots can be missed. A quick flash, or a lamp that flickers or goes out in the same shot, is ignored, but a flash between two different shots can count twice.
 - A pause in the voice while music plays, a voice buried under music, and sound that was distorted first and turned down later all measure as normal. Someone has to listen.
 - Only one audio track is measured: the one marked as the default, or the first if none is. Quiet background noise above -40 dB does not count as silence.
 

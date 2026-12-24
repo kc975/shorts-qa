@@ -70,7 +70,7 @@ class ReportTests(CheckerCase):
         lines = self.check(self.good).stdout.splitlines()
         start = lines.index("Not checked, so please look and listen yourself:")
         self.assertIn("Whether YouTube Shorts covers any text", lines[start + 1])
-        self.assertIn("(4 pictures, from all 4 shots)", lines[start + 1])
+        self.assertIn("(4 pictures, from all 4 shots it found)", lines[start + 1])
         self.assertIn("Listen to the whole video once.", lines[start + 2])
         self.assertEqual(lines[start + 3], "RESULT: PASS")
         report = json.loads(self.check(self.good, "--json", "--max-duration", "5").stdout)
@@ -453,7 +453,7 @@ class MovementTests(CheckerCase):
         self.assert_near(data["cuts"], [2, 4, 6], 0.01)
         self.assertEqual({round(at) for at in data["ignored_flashes"]}, {1, 3, 5})
         self.assertAlmostEqual(max(data["ignored_flashes"]), 5.2, delta=0.01)
-        self.assert_output(self.check(self.tmp / "flashes.mp4"), 0, "3 cuts found, not counting brief flashes (slow")
+        self.assert_output(self.check(self.tmp / "flashes.mp4"), 0, "3 cuts found, not counting flashes or changing light (slow")
 
     def test_cut_hidden_by_a_flash_still_counts(self):
         data = self.assert_checks(self.make("hidden.mp4", video=f"{CUTS},{self.flash(4, 4.1)}"), "PASS")["cut_pacing"]
@@ -468,6 +468,36 @@ class MovementTests(CheckerCase):
         data = self.assert_checks(video, "PASS")["cut_pacing"]
         self.assertEqual({round(at) for at in data["cuts"]}, {1, 3, 5, 7})
         self.assertEqual(data["ignored_flashes"], [])
+
+    def test_a_lamp_that_goes_out_is_not_a_cut(self):
+        # The room gets darker for a second and then bright again, but it stays the same shot.
+        video = self.make("lamp.mp4", seconds=6, video="colorchannelmixer=rr=0.5:gg=0.5:bb=0.5:enable='between(t,1.95,2.95)'",
+                          picture="testsrc2=size=1080x1920:rate=30:duration=6,eq=brightness=0.3")
+        run = self.check(video, "--json")
+        data = {c["id"]: c["data"] for c in json.loads(run.stdout)["checks"]}["cut_pacing"]
+        self.assertEqual(data["cuts"], [], run.stdout)
+        self.assert_near(data["ignored_flashes"], [2, 3], 0.05)
+        self.assertIn("from the only shot", run.stdout)
+
+    def test_a_cut_into_movement_counts_once(self):
+        # The new shot jumps sideways in its second picture, so ffmpeg reports two jumps for the one cut.
+        video = self.make("moving.mp4", seconds=4, video="null", picture=(
+            "testsrc2=size=1080x1920:rate=30:duration=2[a];"
+            "smptebars=size=1400x1920:rate=30:duration=2,crop=1080:1920:'if(eq(n,0),0,110)':0[b];[a][b]concat=n=2,format=yuv420p"))
+        data = {c["id"]: c["data"] for c in json.loads(self.check(video, "--json").stdout)["checks"]}["cut_pacing"]
+        self.assert_near(data["cuts"], [2], 0.02)
+
+    def test_what_counts_as_the_same_shot(self):
+        room, other = bytes([40, 160, 90, 200] * 144), bytes([160, 40, 200, 90] * 144)
+        dark = bytes(value // 2 for value in room)
+        moved = bytes([40, 160, 200, 90] * 144)  # half of it still matches
+        self.assertTrue(check_short.is_light_change([room, dark], 1))
+        self.assertFalse(check_short.is_light_change([room, other], 1), "another picture")
+        self.assertFalse(check_short.is_light_change([room, room], 1), "a jump between two similar shots is a cut")
+        self.assertTrue(check_short.is_echo([other, room, room], [1, 2], 2))
+        self.assertFalse(check_short.is_echo([other, room, room], [2], 2), "no cut just before it")
+        self.assertFalse(check_short.is_echo([room, other, room], [1, 2], 2), "back to another shot")
+        self.assertFalse(check_short.is_echo([other, room, moved], [1, 2], 2), "too different")
 
     def test_a_similar_picture_without_a_flash_is_still_a_cut(self):
         dim, bright = bytes([10, 60] * 288), bytes([110, 160] * 288)
