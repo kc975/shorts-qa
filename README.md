@@ -17,10 +17,10 @@ You need Python 3.9 or newer and ffmpeg, a free video tool. If you don't have ff
 ```bash
 git clone https://github.com/kc975/shorts-qa.git
 cd shorts-qa
-python3 scripts/check_short.py my-video.mp4 --html
+python3 scripts/check_short.py path/to/my-video.mp4 --html
 ```
 
-Then open `shorts-qa-frames/shorts-qa-report.html` in a browser.
+Change `path/to/my-video.mp4` to where your video is. In most terminals you can drag the file into the window to fill it in. Then open `shorts-qa-frames/shorts-qa-report.html` in a browser.
 
 You can also install it [as a skill for your AI assistant](#as-a-skill-for-your-ai-assistant) or [as a `shorts-qa` command](#as-a-shorts-qa-command).
 
