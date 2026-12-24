@@ -266,6 +266,19 @@ class BadFileTests(CheckerCase):
                 self.assert_output(self.check(cut, "--allow-silent", "--max-duration", limit), 1,
                                    "[FAIL] Key frames: could not save", "shorts-qa-5-end.jpg")
 
+    def test_a_few_lost_frames_are_noticed_but_a_trim_is_not(self):
+        # Losing the last 0.3 seconds is too little for the other signs, and ffmpeg reports no damage.
+        whole, cut, trimmed = (self.tmp / f"{name}.mp4" for name in ("all", "lost", "trimmed"))
+        ffmpeg("-i", self.good, "-c", "copy", "-movflags", "+faststart", whole)
+        places = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pos",
+                                 "-of", "csv=p=0", str(whole)], capture_output=True, text=True, check=True).stdout.split()
+        cut.write_bytes(whole.read_bytes()[:int(places[-3].strip(","))])
+        self.assert_output(self.check(cut), 1, "[FAIL] Duration: 8.", "its picture stops at 7.", "The file looks cut off")
+        # Trimming without re-encoding keeps hidden frames in the file. Nothing is missing, so it must stay quiet.
+        ffmpeg("-ss", "1.55", "-i", self.good, "-c", "copy", trimmed)
+        for video in (whole, trimmed):
+            self.assertFalse(check_short.is_cut_short(video), video.name)
+
     def test_held_picture_never_replaces_an_earlier_one(self):
         real = check_short.run
 

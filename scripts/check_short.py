@@ -164,6 +164,24 @@ def probe(ffprobe, video):
     return info
 
 
+def is_cut_short(video):
+    """True if an MP4 or MOV file ends before the picture and sound data it says it holds."""
+    size, at = video.stat().st_size, 0
+    with video.open("rb") as file:
+        while at + 8 <= size:  # these files are a row of boxes, and each one starts with its length and name
+            file.seek(at)
+            head = file.read(16)
+            length = int.from_bytes(head[:4], "big")
+            if length == 1:  # too big for the short number, so the real length comes after the name
+                length = int.from_bytes(head[8:], "big")
+            if length < 8:  # 0 means "until the end of the file"
+                return False
+            at += length
+            if at > size:
+                return head[4:8] == b"mdat"
+    return False
+
+
 def picture_length(ffprobe, video, stream):
     """Return how many seconds the stored pictures really cover, counting how long the last one is shown."""
     result = run([ffprobe, "-v", "error", *LOCAL_ONLY, "-select_streams", str(stream["index"]),
@@ -835,6 +853,8 @@ def check(video, folder, args):
         print(f"Checking {scan_seconds / 60:.0f} minutes of video. This can take a few minutes.", file=sys.stderr)
     cuts, frozen, last, stops, flashes, black, dark, (copies, times) = scan_picture(
         ffmpeg, video, stream, scan_seconds, args.max_static, size, args.max_black)
+    if stops is None and scan_seconds == video_seconds and is_cut_short(video):
+        stops = round(last, 2)
     frozen = outside(frozen, dark)
     samples = None if args.bar_check == "off" else sample_frames(ffmpeg, video, stream, scan_seconds, sample)
     audio = next((s for s in info["streams"] if s.get("codec_type") == "audio"), None)

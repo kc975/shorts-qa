@@ -73,7 +73,8 @@ One line each: what was chosen, and why.
 - **Larger sizes such as 2160x3840 get a NOTE:** apps usually show less, but nothing is broken. It was a WARN until v1.2.
 - **ffmpeg turns rotated clips upright, except for the older text-only `rotate` tag:** ffmpeg ignores that one, so the checker turns the picture itself. Some players ignore the tag too.
 - **A sound track with nothing in it counts as no sound track:** viewers hear the same thing.
-- **A cut-off video is a FAIL, not an ERROR:** the first part was still measured. It needs two signs: ffmpeg reports damage, and the picture stops over half a second early.
+- **The default sound track is measured, not always the first one:** players start with the default, so a silent default must not hide behind a good first track.
+- **A cut-off video is a FAIL, not an ERROR:** the first part was still measured. It needs two signs: ffmpeg reports damage, and the picture stops over half a second early. An MP4 or MOV that ends before the data it says it holds is enough by itself, because a file can lose its last frames without ffmpeg noticing. Counting frames was not used: a video trimmed on a phone can hide some, and that is normal.
 - **ffmpeg runs inside the pictures folder and only sees plain file names:** ffmpeg 8 reads a folder name like `100%d` as "numbered pictures". ffmpeg 9 does not, so only the Linux test on GitHub showed it.
 - **A video that holds its last picture uses that picture for its late stills:** there is no newer picture to save. The file must show that the picture really lasts to the end, because a cut-off file looks similar.
 
