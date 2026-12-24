@@ -213,6 +213,14 @@ class SoundTests(CheckerCase):
         self.assert_checks(video, "FAIL", audio_track="FAIL", loudness="SKIP", dead_air="SKIP")
         self.assert_checks(video, "PASS", "--allow-silent", audio_track="SKIP", loudness="SKIP", dead_air="SKIP")
 
+    def test_the_default_track_is_measured_even_if_it_is_not_first(self):
+        # The first track can be heard, but players start with the second one, which is silent.
+        video = self.tmp / "tracks.mp4"
+        subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-y", "-i", str(self.good), "-f", "lavfi", "-i",
+                        "anullsrc=duration=8", "-map", "0:v", "-map", "0:a", "-map", "1:a", "-c:v", "copy", "-c:a",
+                        "aac", "-disposition:a:0", "0", "-disposition:a:1", "default", str(video)], check=True)
+        self.assert_checks(video, "FAIL", loudness="FAIL", dead_air="SKIP")
+
     def test_very_quiet_sound_warns_unless_allowed(self):
         # The tone is about -18 LUFS. The limit is -24, so one clip is just inside and one is well outside.
         self.assert_checks(self.make("soft.mp4", sound="volume=-4dB"), "PASS")

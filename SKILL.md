@@ -106,7 +106,7 @@ Wide videos are stacked top to bottom on the sheet. The others sit side by side.
 - Cuts in very dark footage are easy to miss, so its shots may look longer than they are.
 - A video longer than `--max-duration` is only scanned up to that limit, so later problems are not listed.
 - The cut count is an estimate. Fades and cuts between similar shots can be missed. A quick flash is ignored when the same picture comes back, but a flash between two different shots can count twice.
-- Only the first audio track is measured. Quiet background noise above -40 dB does not count as silence.
+- Only one audio track is measured: the one marked as the default, or the first if none is. Quiet background noise above -40 dB does not count as silence.
 
 ## Options
 

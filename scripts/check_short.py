@@ -857,7 +857,9 @@ def check(video, folder, args):
         stops = round(last, 2)
     frozen = outside(frozen, dark)
     samples = None if args.bar_check == "off" else sample_frames(ffmpeg, video, stream, scan_seconds, sample)
-    audio = next((s for s in info["streams"] if s.get("codec_type") == "audio"), None)
+    sounds = [s for s in info["streams"] if s.get("codec_type") == "audio"]
+    # Players start with the track marked as the default, which is not always the first one.
+    audio = next((s for s in sounds if s.get("disposition", {}).get("default")), sounds[0] if sounds else None)
     sound = scan_sound(ffmpeg, video, audio, scan_seconds, args.max_silence) if audio else None
     # Holding the last picture is fine, but a cut-off file looks similar, so the file has to prove it.
     held = (scan_seconds == video_seconds and video_seconds - last > HELD_END
