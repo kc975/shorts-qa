@@ -22,6 +22,7 @@ import subprocess
 import sys
 import tempfile
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 if __package__:  # installed with pip
@@ -37,6 +38,7 @@ ASPECT_TOLERANCE = 0.01  # 1 percent
 TIMEOUT_SECONDS = 600
 FRAME_NAMES = ("start", "25pct", "50pct", "75pct", "end")
 SHEET_NAME = "shorts-qa-contact-sheet.png"
+SHOTS_NAME = "shorts-qa-every-shot.jpg"
 HTML_NAME = "shorts-qa-report.html"
 
 # Limits below are this project's starting points, not platform rules.
@@ -55,7 +57,9 @@ BAR_FAIL_SHARE = 0.5    # bars in over half the frames = FAIL
 BAR_WARN_SHARE = 0.1    # bars in over a tenth of the frames = WARN
 CUT_SCORE = 0.2         # how different two frames must be to count as a cut (0 to 1)
 SMALL_SIDE = 18         # tiny grey copies are enough to spot flashes
-SHEET_SIDE = 360        # short side of each picture on the safe-zone sheet
+SHEET_SIDE = 360        # short side of each picture on the safe-zone sheets
+SHOT_SECONDS = 3        # take another picture for every this many seconds inside one shot
+MAX_SHOTS = 30          # but no more than this many in all
 FLASH_SECONDS = 0.3     # look this far on both sides of a jump for the same picture
 FLASH_LIGHT = 25        # a flash changes the average brightness by at least this much (0 to 255)
 FLASH_MATCH = 0.85      # how alike the pictures around a flash must be (1 = same)
@@ -273,7 +277,7 @@ def extract_frames(ffmpeg, video, stream, seconds, folder, preset, held_from, be
     saved, failed = [], []
     try:
         folder.mkdir(parents=True, exist_ok=True)
-        for name in [*names, HTML_NAME]:  # Old pictures must never be mistaken for new ones.
+        for name in [*names, SHOTS_NAME, HTML_NAME]:  # Old pictures must never be mistaken for new ones.
             (folder / name).unlink(missing_ok=True)
         # Another run may clear the folder at any moment, so build the pictures out of its reach.
         with tempfile.TemporaryDirectory(dir=folder, prefix=".shorts-qa-") as private:
@@ -310,11 +314,59 @@ def save_frames(ffmpeg, video, stream, seconds, targets, preset, held_from, befo
         make_sheet(ffmpeg, targets, sheet, preset)
 
 
-def save_still(ffmpeg, video, stream, at, target):
+def save_still(ffmpeg, video, stream, at, target, resize="null"):
     run([ffmpeg, "-v", "error", "-nostdin", "-y", *LOCAL_ONLY,
          "-ss", f"{at:.3f}", "-i", str(video), "-map", f"0:{stream['index']}",
-         "-vf", f"{rotation(stream)[1]}null", "-frames:v", "1", "-q:v", "3", "-update", "1", target.name],
+         "-vf", f"{rotation(stream)[1]}{resize}", "-frames:v", "1", "-q:v", "3", "-update", "1", target.name],
         folder=target.parent)
+
+
+def shot_moments(cuts, seconds):
+    """Return (list of moments to take a picture, number of shots, number of shots with a picture).
+
+    Every shot gets one from its middle, and a long shot gets more, because its text can change.
+    """
+    edges = [0, *cuts, seconds]
+    moments = []  # (time, which shot)
+    for shot, (start, end) in enumerate(zip(edges, edges[1:])):
+        parts = max(1, math.ceil((end - start) / SHOT_SECONDS))
+        moments += [(start + (end - start) * (part + 0.5) / parts, shot) for part in range(parts)]
+    if len(moments) > MAX_SHOTS:  # spread them out evenly over the video
+        moments = [moments[int((at + 0.5) * len(moments) / MAX_SHOTS)] for at in range(MAX_SHOTS)]
+    return [at for at, _ in moments], len(edges) - 1, len({shot for _, shot in moments})
+
+
+def save_shots(ffmpeg, video, stream, moments, late, folder, preset):
+    """Save one sheet with a picture from each moment, coloured boxes included. Return [(time, small JPEG)]."""
+    width, height = scaled(preset["size"], SHEET_SIDE)
+    columns = 3 if width > height else 6
+    try:
+        with tempfile.TemporaryDirectory(dir=folder, prefix=".shorts-qa-") as private:
+            def one(item):
+                target = Path(private, f"shot-{item[0]:02d}.jpg")
+                save_still(ffmpeg, video, stream, item[1] + late, target,
+                           f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
+                           f"pad={width}:{height}:-1:-1:gray,setsar=1")
+                return item[1], target
+            with ThreadPoolExecutor(3) as pool:
+                taken = [(at, target) for at, target in pool.map(one, enumerate(moments)) if was_saved(target)]
+            if not taken:
+                return []
+            for place, (_, target) in enumerate(taken):  # ffmpeg reads numbered pictures without gaps
+                target.rename(Path(private, f"ready-{place:02d}.jpg"))
+            sheet = Path(private, SHOTS_NAME)
+            rows = math.ceil(len(taken) / columns)
+            run([ffmpeg, "-v", "error", "-nostdin", "-y", "-i", "ready-%02d.jpg", "-vf",
+                 f"format=rgb24,{zone_boxes(preset)},pad={width + 12}:{height + 12}:6:6:white,"
+                 f"tile={min(columns, len(taken))}x{rows}:color=white",
+                 "-frames:v", "1", "-q:v", "3", "-update", "1", sheet.name], folder=Path(private))
+            if not was_saved(sheet):
+                return []
+            shots = [(at, Path(private, f"ready-{place:02d}.jpg").read_bytes()) for place, (at, _) in enumerate(taken)]
+            os.replace(sheet, folder / SHOTS_NAME)
+            return shots
+    except OSError as error:
+        raise CannotCheck(f"the frames folder cannot be used ({error.strerror}).")
 
 
 def was_saved(path):
@@ -322,13 +374,17 @@ def was_saved(path):
     return path.is_file() and path.stat().st_size > 0
 
 
+def zone_boxes(preset):
+    """Return the ffmpeg filters that draw the areas an app covers."""
+    return ",".join(f"drawbox=x=iw*{x}:y=ih*{y}:w=iw*{w}:h=ih*{h}:color={presets.ZONE_COLORS[name]}@{alpha}:t={edge}"
+                    for name, (x, y, w, h) in preset["zones"].items() for alpha, edge in ((0.3, "fill"), (1, 3)))
+
+
 def make_sheet(ffmpeg, frames, sheet, preset):
     """Put the frames together with the commonly covered areas tinted. Wide ones are stacked so they stay readable."""
     width, height = scaled(preset["size"], SHEET_SIDE)
-    boxes = ",".join(f"drawbox=x=iw*{x}:y=ih*{y}:w=iw*{w}:h=ih*{h}:color={presets.ZONE_COLORS[name]}@{alpha}:t={edge}"
-                     for name, (x, y, w, h) in preset["zones"].items() for alpha, edge in ((0.3, "fill"), (1, 3)))
     chains = [f"[{i}:v]scale={width}:{height}:force_original_aspect_ratio=decrease,"
-              f"pad={width}:{height}:-1:-1:gray,setsar=1,format=rgb24,{boxes},"
+              f"pad={width}:{height}:-1:-1:gray,setsar=1,format=rgb24,{zone_boxes(preset)},"
               f"pad={width + 12}:{height + 12}:6:6:white[f{i}]"
               for i in range(len(frames))]
     joined = "".join(f"[f{i}]" for i in range(len(frames)))
@@ -934,14 +990,15 @@ def find_tools():
 
 
 def check(video, folder, args):
-    """Check one video, save its pictures in `folder`, and return the report as a dictionary."""
+    """Check one video and save its pictures in `folder`. Return the report as a dictionary, and the shot pictures."""
     tools = find_tools()
     ffmpeg = tools["ffmpeg"]
     video = Path(video)
     if os.path.isdir(video):
         raise CannotCheck(f"'{video.resolve().name}' is a folder. Use --batch to check a folder.")
     if not os.path.isfile(video):  # unlike Path.is_file, this copes with names that are too long
-        raise CannotCheck(f"no file found named '{video.name}'.")
+        raise CannotCheck(f"no file found named '{video.name}'. Check the spelling, or type where it is, such as "
+                          "Downloads/my-video.mp4. In most terminals you can drag the file into the window instead.")
     video = video.resolve()
 
     info = probe(tools["ffprobe"], video)
@@ -980,6 +1037,9 @@ def check(video, folder, args):
     saved, failed = extract_frames(ffmpeg, video, stream, video_seconds, Path(folder),
                                    preset, last if held else None,
                                    before_black=black[0] + late if black else None)
+
+    moments, shot_count, covered = shot_moments(cuts, scan_seconds)
+    shots = save_shots(ffmpeg, video, stream, moments, late, Path(folder), preset)
 
     wanted = size[0] / size[1]
     right_shape = abs(aspect / wanted - 1) <= ASPECT_TOLERANCE
@@ -1023,7 +1083,8 @@ def check(video, folder, args):
          "could not save " + ", ".join(failed) if failed
          else f"{len(FRAME_NAMES)} stills and 1 safe-zone sheet saved"
          + (f" (it ends in black from {black[1]:.2f}s, so the end still is from {black[0]:.2f}s)" if black else ""),
-         {"files": saved, "black_from": round(black[1], 2) if black else None}),
+         {"files": saved, "black_from": round(black[1], 2) if black else None,
+          "shot_times": [round(at, 2) for at, _ in shots]}),
     ]
     checks = []
     for check_id, name, status, detail, data in results:
@@ -1038,7 +1099,27 @@ def check(video, folder, args):
         "changed_settings": changed_settings(args),
         "result": next((s for s in ("FAIL", "WARN") if s in statuses), "PASS"),
         "checks": checks,
-    }
+        "not_checked": not_checked(preset, len(shots), covered, shot_count, sound,
+                                   scan_seconds if scan_seconds < video_seconds else None),
+    }, shots
+
+
+def not_checked(preset, pictures, covered, shot_count, sound, stopped_at):
+    """List what a person still has to look at or listen to, so a PASS is never read as more than it is."""
+    if not pictures:
+        where = "The pictures could not be saved, so play the video and look"
+    else:
+        every = covered == shot_count
+        which = "the only shot" if shot_count == 1 else f"all {shot_count} shots" if every else f"{covered} of {shot_count} shots"
+        where = (f"Look inside the coloured boxes in {SHOTS_NAME} ({pictures} picture{'' if pictures == 1 else 's'}, "
+                 f"from {which}). Text that comes and goes between pictures isn't in it")
+    todo = [f"Whether {preset['name']} covers any text or faces with its own buttons. {where}."]
+    if sound is not None and sound["mean"] >= MUTE_DB:
+        todo.append("Whether the words are clear over the music, and whether the voice sounds natural. "
+                    "Listen to the whole video once.")
+    if stopped_at:
+        todo.append(f"Anything after {stopped_at:.2f}s, because the video is over the length limit.")
+    return todo
 
 
 def changed_settings(args):
@@ -1062,6 +1143,9 @@ def print_report(report):
         print(f"[{item['status']}] {item['name']}: {item['detail']}")
         if item["fix"]:
             print(f"       Fix: {item['fix']}")
+    print("Not checked, so please look and listen yourself:")
+    for item in report["not_checked"]:
+        print(f"  - {item}")
     print(f"RESULT: {report['result']}")
 
 
@@ -1100,10 +1184,31 @@ def positive(text):
     return value
 
 
+class FriendlyParser(argparse.ArgumentParser):
+    """The normal message for a typing mistake is a wall of options, so keep it short and say what to try."""
+
+    def error(self, message):
+        if message.startswith("unrecognized arguments") and not re.search(r": .*-", message):
+            message += '. If a file name has spaces, put quotes around it, like "my video.mp4"'
+        self.exit(2, f"ERROR: {message}.\nTo see every option, add --help.\n")
+
+
+def earlier_results(args):
+    """Return the folders this run will write to that already hold a report."""
+    top = Path(args.frames_dir)
+    if args.batch:
+        folders = [top / name for name in os.listdir(args.batch)] if os.path.isdir(args.batch) else []
+    else:
+        folders = [top / "old", top / "new"] if args.diff else [top]
+    return [folder for folder in folders if (folder / SHEET_NAME).is_file() or (folder / HTML_NAME).is_file()]
+
+
 def build_parser(platform="shorts"):
     """The app decides the normal limits, and any limit the user types still wins."""
     limits = presets.load()[platform]["limits"]
-    parser = argparse.ArgumentParser(description="Check a video on this computer before you post it.")
+    parser = FriendlyParser(description="Check a video on this computer before you post it.",
+                            usage="%(prog)s VIDEO [options]\n       %(prog)s --batch FOLDER [options]\n"
+                                  "       %(prog)s --diff OLD NEW [options]")
     parser.add_argument("video", nargs="?", help="video file to check (never modified)")
     parser.add_argument("--batch", metavar="FOLDER", help="check every video directly inside this folder")
     parser.add_argument("--diff", nargs=2, metavar=("OLD", "NEW"), help="compare two versions of a video")
@@ -1147,16 +1252,16 @@ def save_page(page, text):
 
 def run_single(args):
     page = html_target(args, args.video)
-    report = check(args.video, args.frames_dir, args)
+    report, shots = check(args.video, args.frames_dir, args)
     if page:
-        save_page(page, single_page(report, args.frames_dir))
+        save_page(page, single_page(report, args.frames_dir, shots))
     return report, print_report, page
 
 
-def single_page(report, folder):
+def single_page(report, folder, shots):
     preset = presets.load()[report["platform"]]
     stills = small_stills(find_tools()["ffmpeg"], folder, preset["size"])
-    return html_report.video_page(report, stills, preset, presets.ZONE_COLORS)
+    return html_report.video_page(report, stills, preset, presets.ZONE_COLORS, shots)
 
 
 def run_batch(args):
@@ -1174,9 +1279,9 @@ def run_batch(args):
     def check_one(video):
         folder = Path(args.frames_dir) / video.name  # its own folder, so pictures never mix
         try:
-            report = check(video, folder, args)
+            report, shots = check(video, folder, args)
             if page:
-                save_page(folder / HTML_NAME, single_page(report, folder))
+                save_page(folder / HTML_NAME, single_page(report, folder, shots))
             return report
         except CannotCheck as problem:  # one bad file must not stop the rest
             return {"result": "ERROR", "error": str(problem)}
@@ -1193,7 +1298,7 @@ def run_diff(args):
     reports = []
     for label, video in zip(("old", "new"), args.diff):
         try:
-            reports.append(check(video, Path(args.frames_dir) / label, args))
+            reports.append(check(video, Path(args.frames_dir) / label, args)[0])
         except CannotCheck as problem:
             if label == "new":
                 raise CannotCheck(f"new video: {problem}")
@@ -1223,12 +1328,16 @@ def main():
     parser = build_parser(args.platform)  # read the words again, now that the app's own limits are known
     args = parser.parse_args(words)
     if sum(bool(mode) for mode in (args.video, args.batch, args.diff)) != 1:
-        parser.error("give one video, or --batch FOLDER, or --diff OLD NEW")
+        parser.error("give one video, or --batch FOLDER, or --diff OLD NEW. For example: python3 scripts/check_short.py "
+                     "my-video.mp4 --html. In most terminals you can drag the video into the window to fill in its place")
     if args.diff and (args.html or args.report_html):
         parser.error("the HTML report works with one video or --batch, not with --diff")
     if args.min_duration > args.max_duration:
         parser.error("--min-duration cannot be larger than --max-duration")
     try:
+        if earlier_results(args):
+            print(f"Replacing the results of an earlier run in the folder '{Path(args.frames_dir).name}'. "
+                  "To keep both next time, add --frames-dir and a new folder name.", file=sys.stderr)
         mode = run_batch if args.batch else run_diff if args.diff else run_single
         report, show, page = mode(args)
     except CannotCheck as problem:

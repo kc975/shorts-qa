@@ -110,7 +110,7 @@ def timeline(report):
             + why + "</p>")
 
 
-def stills_section(stills, platform, colors):
+def stills_section(stills, platform, colors, shots=()):
     if not stills:
         return "<h2>Frames</h2><p>No frames could be saved.</p>"
     boxes = "".join(
@@ -119,17 +119,23 @@ def stills_section(stills, platform, colors):
         for name, (x, y, w, h) in platform["zones"].items())
     keys = "".join(f'<span class="key" style="border-color:{colors[name]}"></span>{ZONE_LABELS[name]}'
                    for name in platform["zones"])
-    figures = "".join(
-        f'<figure><div class="still"><img alt="Frame at {escape(name)}" '
-        f'src="data:image/jpeg;base64,{base64.b64encode(image).decode()}">{boxes}</div>'
-        f"<figcaption>{escape(name)}</figcaption></figure>" for name, image in stills)
+    wide = " wide" if platform["size"][0] > platform["size"][1] else ""
+
+    def gallery(pictures):
+        figures = "".join(
+            f'<figure><div class="still"><img alt="Frame at {escape(name)}" '
+            f'src="data:image/jpeg;base64,{base64.b64encode(image).decode()}">{boxes}</div>'
+            f"<figcaption>{escape(name)}</figcaption></figure>" for name, image in pictures)
+        return f'<div class="stills{wide}">{figures}</div>'
+
     return ('<h2>Frames and safe zones</h2><input type="checkbox" id="zones" checked>'
             f' <label for="zones">Show areas that {escape(platform["name"])} may cover</label>{keys}'
             '<p class="soft">Look for text or faces inside the boxes. Their positions are estimates.</p>'
-            f'<div class="stills{" wide" if platform["size"][0] > platform["size"][1] else ""}">{figures}</div>')
+            + gallery(stills)
+            + ("<h2>Pictures from the shots</h2>" + gallery([(f"{at:.1f}s", image) for at, image in shots]) if shots else ""))
 
 
-def video_page(report, stills, platform, colors):
+def video_page(report, stills, platform, colors, shots=()):
     checks = {item["id"]: item for item in report["checks"]}
     size, sound = checks["resolution"]["data"], checks["loudness"]["data"]
     facts = [f"{size['width']}x{size['height']}", f"{checks['duration']['data']['seconds']:.2f}s",
@@ -144,8 +150,10 @@ def video_page(report, stills, platform, colors):
         f"<div class=\"top\">{badge(report['result'])}<h1>{escape(report['file'])}</h1></div>",
         f"<p class=\"soft\">{escape(' · '.join(facts))}</p>", settings_line(report),
         "<h2>What to fix</h2>", f'<ol class="fixes">{fixes}</ol>' if fixes else
-        "<p>No technical problems found. Next, look at the pictures below: is any text or face inside a box?</p>",
-        timeline(report), stills_section(stills, platform, colors),
+        "<p>No technical problems found.</p>",
+        "<h2>Not checked, so please look and listen yourself</h2>",
+        f"<ul>{''.join(f'<li>{escape(item)}</li>' for item in report['not_checked'])}</ul>",
+        timeline(report), stills_section(stills, platform, colors, shots),
         "<h2>All checks</h2>",
         f'<div class="scroll"><table><tr><th>Status</th><th>Check</th><th>Result</th></tr>{rows}</table></div>',
         '<p class="soft">Made by shorts-qa on this computer. Most limits are project defaults, not platform rules.</p>']))

@@ -30,8 +30,8 @@ Run the free local check first. Only spend AI video-review tokens on a video tha
    | `FAIL` | 1 | Stop. Report each failed check with a plain fix. Do not start an AI video review. |
    | `ERROR` | 2 | The video was not checked. Show the error. If ffmpeg is missing, tell the user; do not install it without asking. |
 
-4. Read [references/muted-first-checklist.md](references/muted-first-checklist.md). Review `shorts-qa-contact-sheet.png` first, then open single stills if you need more detail.
-5. Report the checker results first, then your checklist notes. Keep them separate: the checker measures, the checklist is judgment.
+4. Read [references/muted-first-checklist.md](references/muted-first-checklist.md). Review `shorts-qa-contact-sheet.png` first, then open single stills if you need more detail. Then look at `shorts-qa-every-shot.jpg` for text or faces inside the coloured boxes. It has a picture from each shot, in order, and `shot_times` in the JSON says when each one is.
+5. Report the checker results first, then your checklist notes. Keep them separate: the checker measures, the checklist is judgment. Pass on the `not_checked` list too, and say which parts you looked at yourself.
 6. The checker can't tell whether a video is any good. If the user wants to know that, or says it feels off, follow [references/taste-review.md](references/taste-review.md). It needs an AI model that can hear. Do it only after steps 1-5, and ask before the video leaves this computer or costs money.
 
 ## Choosing the app
@@ -97,7 +97,7 @@ Size and shape are judged as a viewer sees them, so sideways phone clips are tur
 - **Blue box, top:** tabs and search often sit here.
 - **Purple box (`youtube` and `square`):** player buttons and the play bar often sit here.
 
-Wide videos are stacked top to bottom on the sheet. The others sit side by side. The box positions are estimates. The script does not detect covered text or faces, so look for them yourself.
+Wide videos are stacked top to bottom on the sheet. The others sit side by side. The box positions are estimates. The script does not detect covered text or faces, so look for them yourself. Even the every-shot sheet can miss text that comes and goes within a shot.
 
 ## Known blind spots
 
@@ -117,7 +117,7 @@ Wide videos are stacked top to bottom on the sheet. The others sit side by side.
 | `--platform NAME` | `shorts` | Where it will be posted: the shape, limits and safe zones. Each file in `platforms/` is one choice. |
 | `--html` | off | Also save `shorts-qa-report.html`, a one-file web page for a person to open. Not available with `--diff`. |
 | `--report-html FILE.html` | off | Save that page somewhere else. |
-| `--frames-dir DIR` | `shorts-qa-frames` | Where pictures are saved. Pictures from the last run in that folder are replaced. |
+| `--frames-dir DIR` | `shorts-qa-frames` | Where pictures are saved. Pictures from the last run in that folder are replaced, and it says so. |
 | `--min-duration SEC` | 3* | Shortest allowed length. |
 | `--max-duration SEC` | 180* | Longest allowed length. |
 | `--max-silence SEC` | 0.8* | Warn about silent gaps this long. |

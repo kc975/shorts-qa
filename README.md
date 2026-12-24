@@ -22,6 +22,20 @@ python3 scripts/check_short.py path/to/my-video.mp4 --html
 
 Change `path/to/my-video.mp4` to where your video is. In most terminals you can drag the file into the window to fill it in. Then open `shorts-qa-frames/shorts-qa-report.html` in a browser.
 
+<details>
+<summary><strong>Never used a terminal? Step by step on a Mac</strong></summary>
+
+1. **Open Terminal.** Press Command and Space, type `Terminal`, then press Return. You type or paste each line below there, and press Return after it.
+2. **Check Python.** Type `python3 --version`. If your Mac offers to install "command line developer tools", say yes and wait until it is done. You need 3.9 or newer.
+3. **Get ffmpeg.** Type `ffmpeg -version`. If it says "command not found", install [Homebrew](https://brew.sh) with the line on its page, do what it says at the end, and then type `brew install ffmpeg`.
+4. **Download shorts-qa.** On this page, click the green **Code** button, then **Download ZIP**. Double-click the file to open it.
+5. **Check your video.** Type `cd ` with a space after it, drag the unzipped folder into the window, and press Return. Then type `python3 scripts/check_short.py ` with a space after it, drag your video in, type ` --html`, and press Return.
+6. **See the report.** Type `open shorts-qa-frames/shorts-qa-report.html`.
+
+If your Mac asks whether Terminal may use your Downloads or Documents folder, allow it, or the checker can't read your video.
+
+</details>
+
 You can also install it [as a skill for your AI assistant](#as-a-skill-for-your-ai-assistant) or [as a `shorts-qa` command](#as-a-shorts-qa-command).
 
 - **Tested with a real AI agent:** Claude Sonnet 5.5 passed all 7 test situations, 6 in one run and the 7th in another. That is one try each, so it is a good sign, not proof. [See the results](evals/README.md#results-so-far).
@@ -56,6 +70,9 @@ shorts-qa report: sample-fail.mp4
        Fix: Add a cut, zoom or movement during the still parts.
 [PASS] Glitches: no one-sided strip or flickering black block found
 [PASS] Key frames: 5 stills and 1 safe-zone sheet saved
+Not checked, so please look and listen yourself:
+  - Whether YouTube Shorts covers any text or faces with its own buttons. Look inside the coloured boxes in shorts-qa-every-shot.jpg (4 pictures, from the only shot). Text that comes and goes between pictures isn't in it.
+  - Whether the words are clear over the music, and whether the voice sounds natural. Listen to the whole video once.
 RESULT: FAIL
 ```
 
@@ -72,6 +89,8 @@ RESULT: FAIL
 GitHub shows web pages as code, so to try the [demo report](examples/demo-report.html), download it and open it in a browser. It is one file and loads nothing from the internet.
 
 **A safe-zone sheet.** This is the picture at the top of this page: five frames side by side, handy for an AI assistant to look at. Keep important text and faces out of all three colours.
+
+**A picture from every shot**, in `shorts-qa-every-shot.jpg`, with the same coloured boxes. Five frames can miss a caption that is only there for one shot. Long shots get a picture about every 3 seconds, and there are 30 at most. If that doesn't reach every shot, the report says how many it did.
 
 ## Choose your app
 
@@ -119,7 +138,7 @@ It lists what was fixed, what is still there and what got worse, along with chan
 | Silent gaps, with exact times | A pause in the talking while music or background sound keeps playing |
 | Black scenes, and stretches where nothing moves | Whether a slow part is on purpose |
 | Short glitches: an empty dark strip along one side, a black block that flickers, or a damaged part of the file | Other picture mistakes, such as hair or props that change between shots |
-| The areas that apps often cover, drawn on five frames | Whether text or a face is inside those areas. You or your assistant need to look. |
+| The areas that apps often cover, drawn on a picture from every shot (30 pictures at most) | Whether text or a face is inside those areas. You or your assistant need to look. |
 
 **The checker measures sound, but it can't listen.** It doesn't know which part is the voice. So it can't tell you that music covers the words, that a pause has music under it, or that sound was distorted before it was turned down. If one part is much quieter than the rest, it says when, so you know where to listen.
 
@@ -194,7 +213,7 @@ It takes the same options as the script. You still need ffmpeg, but no other Pyt
 python3 scripts/check_short.py my-video.mp4
 ```
 
-It ends with `RESULT: PASS`, `WARN` or `FAIL`, and saves the pictures in a `shorts-qa-frames` folder. Add `--json` for output that other programs can read, or `--help` to see every option. See a full sample [PASS](examples/pass-report.md) and [FAIL](examples/fail-report.md).
+It ends with `RESULT: PASS`, `WARN` or `FAIL`, and saves the pictures in a `shorts-qa-frames` folder. The next run replaces them and says so. To keep both, add `--frames-dir` and a new folder name. Add `--json` for output that other programs can read, or `--help` to see every option. See a full sample [PASS](examples/pass-report.md) and [FAIL](examples/fail-report.md).
 
 **In your own scripts:** the exit code tells you what happened.
 

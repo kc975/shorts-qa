@@ -63,6 +63,7 @@ def print_batch(report):
         print("Most common issues:")
         for entry in report["top_issues"]:
             print(f"  {entry['name']}: {counted(entry)}")
+    print("Not checked: text behind app buttons, and how the sound feels. Look at each video's pictures and listen once.")
     print(f"RESULT: {report['result']}")
 
 

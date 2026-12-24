@@ -172,3 +172,10 @@ Made-up clips showed that a dead left or right side, sides that cancel out, one 
 - **Damage needs three pieces that can't be decoded:** cutting a video without re-encoding can make ffmpeg complain once or twice, and nothing is wrong with it.
 - **Not done, voice against music:** telling a voice from music needs an AI model. A number that only looks like an answer would be worse than none.
 - **Not done, old distortion:** sound that was cut off and then turned down looks like loud, tightly mixed music. Every number tried either missed it or also flagged clean loud clips.
+
+## What a PASS leaves out
+
+- **One picture from every shot, not text detection:** finding text needs an extra package or an AI model. A caption that was only in one shot was invisible on five stills, and it shows up here. Long shots get a picture every 3 seconds, and 30 is the most, so a long video doesn't take minutes more.
+- **Every report lists what was not checked:** people read PASS as "ready to post", but the checker can't see covered text or hear a bad voice.
+- **A second run still replaces the first, but now says so:** a new folder for every run would fill people's disks and break the path in the guide.
+- **Typing mistakes get two lines, not the full list of options:** the list hid the one line that mattered.

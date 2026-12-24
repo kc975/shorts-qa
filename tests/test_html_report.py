@@ -1,4 +1,5 @@
 """Tests for the safe-zone sheet and the HTML report. The preset files have their own tests in test_platforms.py."""
+import html
 import json
 import re
 import subprocess
@@ -64,7 +65,11 @@ class HtmlTests(CheckerCase):
         report, text = json.loads(run.stdout), self.read(self.tmp / "frames" / "shorts-qa-report.html")
         self.assertIn("a&amp;b &lt;i&gt;.mp4", text)
         self.assertNotIn("<i>", text)
-        self.assertEqual(text.count("data:image/jpeg"), 5)
+        shots = next(c for c in report["checks"] if c["id"] == "key_frames")["data"]["shot_times"]
+        self.assertEqual(text.count("data:image/jpeg"), 5 + len(shots))
+        self.assertGreater(len(shots), 1)
+        for item in report["not_checked"]:
+            self.assertIn(html.escape(item), text)
         self.assertEqual({c["id"] for c in report["checks"] if c["fix"]},
                          {"dead_air", "frozen_picture"})
         for item in report["checks"]:

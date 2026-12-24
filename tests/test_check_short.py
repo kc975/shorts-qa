@@ -21,7 +21,7 @@ class ReportTests(CheckerCase):
         first, second = self.check(self.good), self.check(self.good)
         self.assert_output(first, 0, "RESULT: PASS")
         self.assertEqual(first.stdout, second.stdout)
-        stills = list((self.tmp / "frames").glob("*.jpg"))
+        stills = list((self.tmp / "frames").glob("shorts-qa-[1-5]-*.jpg"))
         self.assertEqual(len({f.read_bytes() for f in stills}), 5, "expected 5 different stills")
         self.assertTrue((self.tmp / "frames" / "shorts-qa-contact-sheet.png").is_file())
 
@@ -33,8 +33,37 @@ class ReportTests(CheckerCase):
         broken = self.tmp / "broken.mp4"
         broken.write_text("not a video")
         self.assert_output(self.check(broken), 2, "could not read 'broken.mp4'")
-        self.assert_output(self.check(self.tmp / "nope.mp4"), 2, "no file found named 'nope.mp4'")
+        self.assert_output(self.check(self.tmp / "nope.mp4"), 2, "no file found named 'nope.mp4'", "drag the file")
         self.assertEqual(json.loads(self.check(broken, "--json").stdout)["result"], "ERROR")
+
+    def test_typing_mistakes_get_a_short_answer(self):
+        for words, answer in ((["my", "video.mp4"], 'put quotes around it, like "my video.mp4"'), ([], "drag the video"),
+                              (["a.mp4", "--platfrom"], "unrecognized arguments: --platfrom."),
+                              (["a.mp4", "--platform", "snap"], "invalid choice: 'snap'")):
+            with self.subTest(words):
+                run = self.check(*words)
+                self.assert_output(run, 2, "ERROR: ", answer, "add --help")
+                self.assertLess(len(run.stderr.splitlines()), 4, run.stderr)
+
+    def test_a_second_run_says_it_replaces_the_first(self):
+        folder = self.tmp / "twice"
+        first, second = (self.check(self.good, "--frames-dir", str(folder)) for _ in range(2))
+        self.assertNotIn("Replacing", first.stderr)
+        self.assertIn("Replacing the results of an earlier run in the folder 'twice'", second.stderr)
+        self.assert_output(second, 0)  # also checks that no folder path is shown
+
+    def test_report_says_what_was_not_checked(self):
+        lines = self.check(self.good).stdout.splitlines()
+        start = lines.index("Not checked, so please look and listen yourself:")
+        self.assertIn("Whether YouTube Shorts covers any text", lines[start + 1])
+        self.assertIn("(4 pictures, from all 4 shots)", lines[start + 1])
+        self.assertIn("Listen to the whole video once.", lines[start + 2])
+        self.assertEqual(lines[start + 3], "RESULT: PASS")
+        report = json.loads(self.check(self.good, "--json", "--max-duration", "5").stdout)
+        self.assertIn("Anything after 5.00s", report["not_checked"][-1])
+        silent = self.make("mute.mp4", sound=None)
+        report = json.loads(self.check(silent, "--json", "--allow-silent").stdout)
+        self.assertEqual(len(report["not_checked"]), 1, "there is no sound to listen to")
 
     def test_missing_ffmpeg_gives_clear_error(self):
         self.assert_output(self.check(self.good, env={**os.environ, "PATH": ""}), 2,
@@ -55,6 +84,43 @@ class ListTests(unittest.TestCase):
         pairs = [[at, at + 1] for at in range(12)]
         self.assertTrue(check_short.describe(pairs).endswith("9.00s to 10.00s and 2 more"))
         self.assertNotIn("more", check_short.describe(pairs[:10]))
+
+
+class ShotTests(CheckerCase):
+    """One picture from every shot, so a caption in a single shot can't hide between five stills."""
+
+    def test_moments_cover_every_shot_and_long_shots_get_more(self):
+        self.assertEqual(check_short.shot_moments([2, 4], 6), ([1, 3, 5], 3, 3))
+        self.assertEqual(check_short.shot_moments([], 8), ([8 / 6, 4, 8 * 5 / 6], 1, 1))
+        moments, shots, covered = check_short.shot_moments(list(range(1, 60)), 60)  # 60 shots, but only 30 pictures
+        self.assertEqual((len(moments), shots, covered), (30, 60, 30))
+        self.assertLess(moments[0], 3)
+        self.assertGreater(moments[-1], 57)
+
+    def test_a_caption_in_one_shot_is_on_the_sheet(self):
+        # White from 2.2 to 3.8 seconds, in the title area. The five stills are at 0, 2, 4, 6 and 7.9 seconds.
+        video = self.make("caption.mp4", video=f"{CUTS},drawbox=x=100:y=1600:w=600:h=200:color=white:t=fill:"
+                                               "enable='between(t,2.15,3.75)'")
+        self.assert_checks(video, "PASS")
+        sheet = self.tmp / "frames" / check_short.SHOTS_NAME
+        size = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=width,height", "-of", "csv=p=0",
+                               str(sheet)], capture_output=True, text=True, check=True).stdout.strip()
+        self.assertEqual(size, "1488,652")  # four pictures side by side
+        levels = [subprocess.run(["ffmpeg", "-v", "error", "-i", str(sheet), "-vf",
+                                  f"crop=150:30:{x * 372 + 50}:550,scale=1:1,format=gray", "-f", "rawvideo", "-"],
+                                 capture_output=True, check=True).stdout[0] for x in range(4)]
+        self.assertEqual(max(levels), levels[1], levels)
+        self.assertGreater(levels[1], 180)
+
+    def test_old_shot_pictures_are_cleared_first(self):
+        folder = self.tmp / "old-shots"
+        folder.mkdir()
+        (folder / check_short.SHOTS_NAME).write_text("from another video")
+        with mock.patch.object(check_short, "save_shots", return_value=[]):
+            args = check_short.build_parser().parse_args([str(self.good)])
+            report, _ = check_short.check(self.good, folder, args)
+        self.assertFalse((folder / check_short.SHOTS_NAME).exists())
+        self.assertIn("pictures could not be saved", report["not_checked"][0])
 
 
 class PresetShapeTests(CheckerCase):
