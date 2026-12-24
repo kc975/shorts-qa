@@ -6,7 +6,7 @@
 
 It finds technical problems such as black bars, black scenes, silent gaps, quiet sound and frozen pictures, and shows which parts of the picture an app may cover. The checker runs on your own computer with no AI, internet or API keys, and never changes your video.
 
-![Five frames from a made-up test video, with the areas that apps often cover marked in red, orange and blue](examples/demo-contact-sheet.png)
+![A picture from each shot of a made-up test video, with the areas that apps often cover marked in red, orange and blue](examples/demo-every-shot.jpg)
 
 *Red marks like and share buttons, orange marks the title and caption, and blue marks the tabs at the top. The positions are estimates.*
 
@@ -66,7 +66,7 @@ shorts-qa report: sample-fail.mp4
        Fix: Trim the silent parts or fill them with sound.
 [NOTE] Cut pacing: about 12.0s per shot, 0 cuts found (slow above 3s)
 [PASS] Black scenes: no black stretch of 1s or more
-[WARN] Frozen picture: nothing moves at 2.93s to 8.00s
+[WARN] Frozen picture: nothing moves at 3.00s to 8.03s
        Fix: Add a cut, zoom or movement during the still parts.
 [PASS] Glitches: no one-sided strip or flickering black block found
 [PASS] Key frames: 5 stills and 1 safe-zone sheet saved
@@ -88,9 +88,7 @@ RESULT: FAIL
 
 GitHub shows web pages as code, so to try the [demo report](examples/demo-report.html), download it and open it in a browser. It is one file and loads nothing from the internet.
 
-**A safe-zone sheet.** This is the picture at the top of this page: five frames side by side, handy for an AI assistant to look at. Keep important text and faces out of all three colours.
-
-**A picture from every shot**, in `shorts-qa-every-shot.jpg`, with the same coloured boxes. Five frames can miss a caption that is only there for one shot. Long shots get a picture about every 3 seconds, and there are 30 at most. If that doesn't reach every shot, the report says how many it did.
+**A picture from every shot**, in `shorts-qa-every-shot.jpg`. This is the picture at the top of this page. Keep important text and faces out of all three colours. Long shots get a picture about every 3 seconds, and there are 30 at most. If that doesn't reach every shot, the report says how many it did. A smaller sheet with five frames, `shorts-qa-contact-sheet.png`, is handy for an AI assistant.
 
 ## Choose your app
 
