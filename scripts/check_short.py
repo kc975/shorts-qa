@@ -32,7 +32,7 @@ else:  # run straight from the scripts folder
     import html_report
     import presets
 
-VERSION = "1.2.0"  # keep in step with SKILL.md and pyproject.toml
+VERSION = "1.3.0"  # keep in step with SKILL.md and pyproject.toml
 MIN_SHORT_SIDE = 720     # the right shape, with a short side of at least this, only gets a WARN for its size
 ASPECT_TOLERANCE = 0.01  # 1 percent
 TIMEOUT_SECONDS = 600

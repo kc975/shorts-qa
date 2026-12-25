@@ -4,7 +4,7 @@ description: "Checks a video on the local computer before it is posted or sent t
 license: MIT
 compatibility: Requires Python 3.9+ and ffmpeg (including ffprobe) on the PATH. No network access or API keys needed.
 metadata:
-  version: "1.2"
+  version: "1.3"
 ---
 
 # Shorts QA

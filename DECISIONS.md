@@ -5,7 +5,7 @@ One line each: what was chosen, and why.
 - **Subfolder named `shorts-qa`:** the skill standard needs the folder name to match the skill name.
 - **Python with no add-ons:** easier to read and test than a shell script, with nothing extra to install.
 - **Three results (PASS, FAIL, could not check):** a missing tool or broken file should never look like a bad video.
-- **Length limit of 3 to 180 seconds:** a simple, adjustable default. (Changed in round 2: `reels` and `tiktok` now have the limits from their own help pages.)
+- **Length limit of 3 to 180 seconds:** a simple, adjustable default. (Changed in v1.3: `reels` and `tiktok` now have the limits from their own help pages.)
 - **No audio track is a FAIL:** it usually means an export mistake; `--allow-silent` covers silence on purpose.
 - **Five frames (start, 25%, 50%, 75%, end):** enough to follow the story without a pile of pictures.
 - **Sideways phone videos are judged as viewers see them:** otherwise good phone clips would fail.
@@ -118,7 +118,7 @@ A private test of 30 clips found three misses: a black scene in the middle, a pi
 - **A still part is timed until its last picture leaves the screen:** a video that ended on exactly 4 still seconds used to pass, because only the start of the last picture was counted.
 - **Bars are measured on 60 pictures, not 2 a second:** with 16 pictures, bars in 52% of a short video were shown as 50% and only warned.
 - **A black scene is not also called frozen:** one problem should give one message.
-- **Quieter than -20 LUFS gets a WARN (it was -24 until round 2):** that is 6 dB under the common -14 target. At -24, a video at -23 passed even though it is clearly quieter than its neighbours. Below -24, the level US television aims for, it says "very quiet". `--allow-silent` accepts quiet sound too.
+- **Quieter than -20 LUFS gets a WARN (it was -24 until v1.3):** that is 6 dB under the common -14 target. At -24, a video at -23 passed even though it is clearly quieter than its neighbours. Below -24, the level US television aims for, it says "very quiet". `--allow-silent` accepts quiet sound too.
 - **Loudness is shown in LUFS, not as an average in dB:** it is closer to how loud people hear it, and other tools use it. The JSON still has both.
 - **One-channel sound is measured as if it plays on two speakers:** that is what phones do.
 - **Sound may outlast the picture by 1 second:** a last note can ring out. More than that often means a missing scene.
