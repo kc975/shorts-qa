@@ -5,7 +5,7 @@ One line each: what was chosen, and why.
 - **Subfolder named `shorts-qa`:** the skill standard needs the folder name to match the skill name.
 - **Python with no add-ons:** easier to read and test than a shell script, with nothing extra to install.
 - **Three results (PASS, FAIL, could not check):** a missing tool or broken file should never look like a bad video.
-- **Length limit of 3 to 180 seconds:** a simple, adjustable default; platform rules change and were not looked up (no network).
+- **Length limit of 3 to 180 seconds:** a simple, adjustable default. (Changed in v1.3: `reels` and `tiktok` now have the limits from their own help pages.)
 - **No audio track is a FAIL:** it usually means an export mistake; `--allow-silent` covers silence on purpose.
 - **Five frames (start, 25%, 50%, 75%, end):** enough to follow the story without a pile of pictures.
 - **Sideways phone videos are judged as viewers see them:** otherwise good phone clips would fail.
@@ -73,12 +73,16 @@ One line each: what was chosen, and why.
 - **Larger sizes such as 2160x3840 get a NOTE:** apps usually show less, but nothing is broken. It was a WARN until v1.2.
 - **ffmpeg turns rotated clips upright, except for the older text-only `rotate` tag:** ffmpeg ignores that one, so the checker turns the picture itself. Some players ignore the tag too.
 - **A sound track with nothing in it counts as no sound track:** viewers hear the same thing.
-- **A cut-off video is a FAIL, not an ERROR:** the first part was still measured. It needs two signs: ffmpeg reports damage, and the picture stops over half a second early.
+- **The default sound track is measured, not always the first one:** players start with the default, so a silent default must not hide behind a good first track.
+- **A cut-off video is a FAIL, not an ERROR:** the first part was still measured. It needs two signs: ffmpeg reports damage, and the picture stops over half a second early. An MP4 or MOV that ends before the data it says it holds is enough by itself, because a file can lose its last frames without ffmpeg noticing. Counting frames was not used: a video trimmed on a phone can hide some, and that is normal.
 - **ffmpeg runs inside the pictures folder and only sees plain file names:** ffmpeg 8 reads a folder name like `100%d` as "numbered pictures". ffmpeg 9 does not, so only the Linux test on GitHub showed it.
 - **A video that holds its last picture uses that picture for its late stills:** there is no newer picture to save. The file must show that the picture really lasts to the end, because a cut-off file looks similar.
 
 - **If a video ends in black, the end still shows the last clear picture before it:** a black still hides what to check, and the report says when it moved. A file that is cut off still fails, because the normal end still has to save first.
 - **A flash is not a cut if the same picture comes back within 0.3 seconds:** the brightness must jump, the pictures around it must match, and the flash itself must be blank or still show the same shot. Without that last part, a quick cutaway to another shot was thrown away too. The limits came from one real Short, where the shots around a flash matched 94% or more, the flash itself 82% or more, and real cuts 68% or less, so they may need tuning.
+- **A lamp that flickers or goes out is not a cut either:** the two pictures match 80% or more apart from their brightness, and the brightness jumps by 15 or more. The limits are starting points and may need tuning. Two similar shots with the same light still count as a cut.
+- **One cut counts once:** when the new shot starts with a fast movement, ffmpeg also reports a jump on the picture after the cut. It is left out if that picture still looks like the first one of the new shot.
+- **Silence after a cut-off file's last sound is not called dead air:** the rest of the file is missing, so "trim the silent parts" was wrong advice.
 - **Sound that outlasts the picture gets its own note in the web report:** it used to be blamed on the length limit.
 
 ## Platform presets
@@ -96,7 +100,8 @@ One line each: what was chosen, and why.
 ## Video shapes
 
 - **A preset can set its own shape and limits:** a wide video could never pass before, and new shapes should not need new code.
-- **Presets that set nothing keep the old behaviour exactly:** results for Shorts, Reels and TikTok must not move.
+- **Presets that set nothing keep the old behaviour exactly:** results for existing apps must not move by accident.
+- **The longest lengths come from the apps' own help pages, read on December 24, 2026:** good 4-minute TikToks and Reels used to FAIL. TikTok says uploads can be 60 minutes. Instagram says 20 minutes, and that it won't recommend reels over 3 minutes to new audiences, so those get a NOTE. YouTube Shorts stay at 3 minutes.
 - **`youtube` has looser limits:** a normal YouTube video has longer shots, pauses and still parts. With the vertical limits, almost every one would get warnings.
 - **`youtube` stops at an hour:** that is the longest that was tried. A made-up 1080p video of that length took about 3 minutes and 640 MB of memory on one Mac. `--max-duration` raises the limit.
 - **Reports list the first 10 silent or still stretches and count the rest:** a long video can have dozens. The JSON always has them all.
@@ -109,8 +114,11 @@ One line each: what was chosen, and why.
 A private test of 30 clips found three misses: a black scene in the middle, a picture that ended before the sound, and very quiet sound. The limits below come from common practice, not from those clips.
 
 - **A black scene of 1 second gets a WARN:** quick fades last about half a second, and some delivery checks only look for 2 seconds or more. Normal YouTube uses 2, and an ending may be twice as long, because fading out is normal.
+- **A black opening only gets half that time:** people decide in the first moment whether to keep watching. Half a second leaves room for a normal fade-in.
+- **A still part is timed until its last picture leaves the screen:** a video that ended on exactly 4 still seconds used to pass, because only the start of the last picture was counted.
+- **Bars are measured on 60 pictures, not 2 a second:** with 16 pictures, bars in 52% of a short video were shown as 50% and only warned.
 - **A black scene is not also called frozen:** one problem should give one message.
-- **Quieter than -24 LUFS gets a WARN:** that is the level US television aims for, and most online video is about 10 louder. `--allow-silent` accepts quiet sound too.
+- **Quieter than -20 LUFS gets a WARN (it was -24 until v1.3):** that is 6 dB under the common -14 target. At -24, a video at -23 passed even though it is clearly quieter than its neighbours. Below -24, the level US television aims for, it says "very quiet". `--allow-silent` accepts quiet sound too.
 - **Loudness is shown in LUFS, not as an average in dB:** it is closer to how loud people hear it, and other tools use it. The JSON still has both.
 - **One-channel sound is measured as if it plays on two speakers:** that is what phones do.
 - **Sound may outlast the picture by 1 second:** a last note can ring out. More than that often means a missing scene.
@@ -155,3 +163,22 @@ A video could pass every check while part of the picture was missing for a momen
 - **Hatchling builds the package:** it can place single files, so the eval and skill-checking scripts are not installed. It is only used while building.
 - **A "Do Not Upload" label stops a PyPI upload by accident:** PyPI refuses packages that carry it.
 - **v1.0.0 is a GitHub release only:** the checks are ready to share, and PyPI can come later.
+
+## Sound that plays but sounds wrong
+
+Made-up clips showed that a dead left or right side, sides that cancel out, one quiet line and a damaged middle all passed.
+
+- **Peaks at 0 dB only WARN if some of the sound sits flat there:** a loud, clean export often touches 0 dB for a few samples. Those used to be called distorted. The share comes from made-up clips: clean loud ones had 0.001% or less flat, and ones pushed 6 dB too far had 0.007% or more.
+- **One side 15 dB quieter than the other is a WARN:** leaning a sound to one side by 6 dB is normal mixing.
+- **Sides that lose 10 dB when added together are a WARN:** two unrelated sounds lose 3 dB, so 10 means they cancel out. Many phones and speakers play both sides as one.
+- **A much quieter part is a NOTE, not a WARN:** a quiet line and a pause filled with soft music look the same to a meter, so it gives the times and lets a person listen.
+- **Two damaged pieces are a WARN, one is not:** 83 made-up clips that were trimmed without re-encoding, some of them starting in the middle of a shot, had none. Small damage often gave only two. One could be a fluke in a camera or app that wasn't tried.
+- **Not done, voice against music:** telling a voice from music needs an AI model. A number that only looks like an answer would be worse than none.
+- **Not done, old distortion:** sound that was cut off and then turned down looks like loud, tightly mixed music. Every number tried either missed it or also flagged clean loud clips.
+
+## What a PASS leaves out
+
+- **One picture from every shot, not text detection:** finding text needs an extra package or an AI model. A caption that was only in one shot was invisible on five stills, and it shows up here. Long shots get a picture every 3 seconds, and 30 is the most, so a long video doesn't take minutes more.
+- **Every report lists what was not checked:** people read PASS as "ready to post", but the checker can't see covered text or hear a bad voice.
+- **A second run still replaces the first, but now says so:** a new folder for every run would fill people's disks and break the path in the guide.
+- **Typing mistakes get two lines, not the full list of options:** the list hid the one line that mattered.

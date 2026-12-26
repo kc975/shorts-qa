@@ -4,7 +4,7 @@ description: "Checks a video on the local computer before it is posted or sent t
 license: MIT
 compatibility: Requires Python 3.9+ and ffmpeg (including ffprobe) on the PATH. No network access or API keys needed.
 metadata:
-  version: "1.2"
+  version: "1.3"
 ---
 
 # Shorts QA
@@ -30,8 +30,8 @@ Run the free local check first. Only spend AI video-review tokens on a video tha
    | `FAIL` | 1 | Stop. Report each failed check with a plain fix. Do not start an AI video review. |
    | `ERROR` | 2 | The video was not checked. Show the error. If ffmpeg is missing, tell the user; do not install it without asking. |
 
-4. Read [references/muted-first-checklist.md](references/muted-first-checklist.md). Review `shorts-qa-contact-sheet.png` first, then open single stills if you need more detail.
-5. Report the checker results first, then your checklist notes. Keep them separate: the checker measures, the checklist is judgment.
+4. Read [references/muted-first-checklist.md](references/muted-first-checklist.md). Review `shorts-qa-contact-sheet.png` first, then open single stills if you need more detail. Then look at `shorts-qa-every-shot.jpg` for text or faces inside the coloured boxes. It has a picture from each shot, in order, and `shot_times` in the JSON says when each one is.
+5. Report the checker results first, then your checklist notes. Keep them separate: the checker measures, the checklist is judgment. Pass on the `not_checked` list too, and say which parts you looked at yourself.
 6. The checker can't tell whether a video is any good. If the user wants to know that, or says it feels off, follow [references/taste-review.md](references/taste-review.md). It needs an AI model that can hear. Do it only after steps 1-5, and ask before the video leaves this computer or costs money.
 
 ## Choosing the app
@@ -69,7 +69,7 @@ A `--diff` run counts as a re-check for the retry limit below.
 
 ## What the checker looks for
 
-These are the limits for vertical and square videos. `youtube` wants 16:9 at 1920x1080 or larger, and allows 3600 seconds, 2 seconds of silence, 2 seconds of black, 10 still seconds and 15 second shots.
+These are the limits for `shorts` and `square`. `reels` allows 1200 seconds, with a NOTE over 180 because Instagram won't recommend longer ones to new audiences. `tiktok` allows 3600. `youtube` wants 16:9 at 1920x1080 or larger, and allows 3600 seconds, 2 seconds of silence, 2 seconds of black, 10 still seconds and 15 second shots.
 
 | Check | FAIL | WARN |
 |---|---|---|
@@ -77,16 +77,16 @@ These are the limits for vertical and square videos. `youtube` wants 16:9 at 192
 | Aspect ratio | Not the app's shape | |
 | Duration | Outside 3 to 180 seconds, or the file is cut off | The sound goes on more than 1 second after the picture stops |
 | Black bars | Clear bars in more than half the frames, or an all-black picture | Clear bars in more than a tenth of the frames, or dark edges that might be a dark scene or black background |
-| Audio track | None | |
-| Loudness | Average below -45 dB (effectively mute) | Quieter than -24 LUFS, or peaks reach 0 dB and may distort |
+| Audio track | None | One side is silent or much quieter, the two sides cancel out on a one-speaker phone, part of the sound is damaged, or it is stored at under 22050 Hz |
+| Loudness | Average below -45 dB (effectively mute) | Quieter than -20 LUFS, or peaks are cut off at 0 dB and may crackle. A part 12 LU quieter than the rest gets a NOTE with its times |
 | Dead air | | Silent for 0.8 seconds or more |
 | Cut pacing | | Never. Shots that average more than 3 seconds get a NOTE |
-| Black scenes | | Completely black for 1 second or more. At the very end, 2 seconds or more |
+| Black scenes | | Completely black for 1 second or more. At the very start half a second, and at the very end 2 seconds |
 | Frozen picture | | Nothing moves for 4 seconds or more |
-| Glitches | | An empty dark strip along one side for part of the video, or a black block that flickers |
+| Glitches | | An empty dark strip along one side for part of the video, a black block that flickers, or damaged pictures |
 | Key frames | A picture could not be saved | |
 
-These limits are this project's starting points, not official platform rules. For short videos, aim for 1.5 to 3 seconds per shot. Faster than that is not flagged.
+The longest lengths come from each app's help pages (December 2026). The other limits are this project's starting points, not official platform rules. For short videos, aim for 1.5 to 3 seconds per shot. Faster than that is not flagged.
 
 Size and shape are judged as a viewer sees them, so sideways phone clips are turned upright first. Trust the reported size over the stored one.
 
@@ -97,7 +97,7 @@ Size and shape are judged as a viewer sees them, so sideways phone clips are tur
 - **Blue box, top:** tabs and search often sit here.
 - **Purple box (`youtube` and `square`):** player buttons and the play bar often sit here.
 
-Wide videos are stacked top to bottom on the sheet. The others sit side by side. The box positions are estimates. The script does not detect covered text or faces, so look for them yourself.
+Wide videos are stacked top to bottom on the sheet. The others sit side by side. The box positions are estimates. The script does not detect covered text or faces, so look for them yourself. Even the every-shot sheet can miss text that comes and goes within a shot.
 
 ## Known blind spots
 
@@ -105,8 +105,9 @@ Wide videos are stacked top to bottom on the sheet. The others sit side by side.
 - A black bars WARN about "dark areas" means the script could not tell bars from a dark scene. Look at the contact sheet before suggesting a crop. A picture with black on all four sides also gets this WARN.
 - Cuts in very dark footage are easy to miss, so its shots may look longer than they are.
 - A video longer than `--max-duration` is only scanned up to that limit, so later problems are not listed.
-- The cut count is an estimate. Fades and cuts between similar shots can be missed. A quick flash is ignored when the same picture comes back, but a flash between two different shots can count twice.
-- Only the first audio track is measured. Quiet background noise above -40 dB does not count as silence.
+- The cut count is an estimate. Fades and cuts between similar shots can be missed. A quick flash, or a lamp that flickers or goes out in the same shot, is ignored, but a flash between two different shots can count twice.
+- A pause in the voice while music plays, a voice buried under music, and sound that was distorted first and turned down later all measure as normal. Someone has to listen.
+- Only one audio track is measured: the one marked as the default, or the first if none is. Quiet background noise above -40 dB does not count as silence.
 
 ## Options
 
@@ -116,17 +117,17 @@ Wide videos are stacked top to bottom on the sheet. The others sit side by side.
 | `--platform NAME` | `shorts` | Where it will be posted: the shape, limits and safe zones. Each file in `platforms/` is one choice. |
 | `--html` | off | Also save `shorts-qa-report.html`, a one-file web page for a person to open. Not available with `--diff`. |
 | `--report-html FILE.html` | off | Save that page somewhere else. |
-| `--frames-dir DIR` | `shorts-qa-frames` | Where pictures are saved. Pictures from the last run in that folder are replaced. |
+| `--frames-dir DIR` | `shorts-qa-frames` | Where pictures are saved. Pictures from the last run in that folder are replaced, and it says so. |
 | `--min-duration SEC` | 3* | Shortest allowed length. |
 | `--max-duration SEC` | 180* | Longest allowed length. |
 | `--max-silence SEC` | 0.8* | Warn about silent gaps this long. |
 | `--max-static SEC` | 4* | Warn about frozen stretches this long. |
-| `--max-black SEC` | 1* | Warn about completely black stretches this long. An ending may be twice as long. |
+| `--max-black SEC` | 1* | Warn about completely black stretches this long. An ending may be twice as long, an opening only half as long. |
 | `--bar-check MODE` | `auto` | `strict` fails uncertain dark edges too. `off` skips the check. |
 | `--min-bar PERCENT` | 3 | Ignore bars thinner than this share of the picture. |
 | `--allow-silent` | off | Accept a video with no audio track, or a very quiet or mute one. |
 | `--version` | | Print the version and stop. |
 
-\* An app can have its own normal limit. `youtube` does.
+\* An app can have its own normal limit. `youtube`, `reels` and `tiktok` do.
 
 Sample reports: [PASS](examples/pass-report.md), [FAIL](examples/fail-report.md).

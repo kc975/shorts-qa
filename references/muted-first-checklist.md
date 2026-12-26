@@ -15,7 +15,7 @@ Answer each line **yes**, **no**, **can't tell from stills** or **doesn't apply*
 - [ ] The picture fills the whole screen, with no bars of any kind (black, blurred or coloured).
 - [ ] The subject is large enough to follow on a phone.
 
-## Text and safe zone (use the contact sheet)
+## Text and safe zone (use the every-shot sheet)
 - [ ] No important text or face is inside a coloured box.
 - [ ] Text stands out from the background and can be read at a glance.
 - [ ] Important speech or sounds also appear as text or a visible action.

@@ -127,7 +127,7 @@ class ModeTests(CheckerCase):
     def test_modes_cannot_be_mixed_or_left_out(self):
         good = str(self.good)
         for flags in ((good, "--batch", "."), ("--batch", ".", "--diff", good, good), ("--json",)):
-            self.assert_output(self.check(*flags), 2, "give one video")
+            self.assert_output(self.check(*flags), 2, "give one video", "For example: ")
         self.assert_output(self.check("--diff", good, good, "--html"), 2, "not with --diff")
 
 

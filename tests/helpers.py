@@ -28,13 +28,13 @@ class CheckerCase(unittest.TestCase):
         cls.good = cls.make("good.mp4")
 
     @classmethod
-    def make(cls, name, size="1080x1920", seconds=8, video=CUTS, sound="anull", picture=None):
+    def make(cls, name, size="1080x1920", seconds=8, video=CUTS, sound="anull", picture=None, codec="aac"):
         """Make a clip. sound=None leaves out the audio track."""
         path = cls.tmp / name
         picture = picture or f"testsrc2=size={size}:rate=10:duration={seconds}"
         command = ["ffmpeg", "-v", "error", "-nostdin", "-y", "-f", "lavfi", "-i", picture]
         if sound:
-            command += ["-f", "lavfi", "-i", f"sine=duration={seconds}", "-af", sound, "-c:a", "aac"]
+            command += ["-f", "lavfi", "-i", f"sine=duration={seconds}", "-af", sound, "-c:a", codec]
         subprocess.run([*command, "-vf", video, "-c:v", "mpeg4", "-q:v", "3", str(path)], check=True)
         return path
 

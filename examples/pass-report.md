@@ -16,11 +16,14 @@ shorts-qa report: sample-pass.mp4
 [PASS] Frozen picture: no still stretch of 4s or more
 [PASS] Glitches: no one-sided strip or flickering black block found
 [PASS] Key frames: 5 stills and 1 safe-zone sheet saved
+Not checked, so please look and listen yourself:
+  - Whether YouTube Shorts covers any text or faces with its own buttons. Look inside the coloured boxes in shorts-qa-every-shot.jpg (5 pictures, from all 5 shots it found). Text that comes and goes between pictures isn't in it.
+  - Whether the words are clear over the music, and whether the voice sounds natural. Listen to the whole video once.
 RESULT: PASS
 ```
 
-This is the safe-zone sheet it saved. "COVERED TEXT" sits in the orange area, where an app's title and caption usually go, so a viewer might not be able to read it.
+This is the every-shot sheet it saved. "COVERED TEXT" sits in the orange area, where an app's title and caption usually go, so a viewer might not be able to read it.
 
-![Five test-pattern frames with the commonly covered areas tinted](demo-contact-sheet.png)
+![One test-pattern picture from each of the 5 shots, with the commonly covered areas tinted](demo-every-shot.jpg)
 
 **What to do next:** look at the sheet and go through the muted-first checklist. The script marks the covered areas, but it can't tell whether text or faces are inside them. That is why this video still gets a PASS.

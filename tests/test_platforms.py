@@ -25,7 +25,9 @@ EXPECTED = {
 }
 # Only for files that set these themselves: (size, larger_ok, limits that are not the normal ones).
 EXPECTED_SHAPES = {
+    "reels": ((1080, 1920), False, {"max_duration": 1200}),
     "square": ((1080, 1080), False, {}),
+    "tiktok": ((1080, 1920), False, {"max_duration": 3600}),
     "youtube": ((1920, 1080), True, {"max_duration": 3600, "max_silence": 2, "max_static": 10, "max_black": 2, "max_shot": 15}),
 }
 
@@ -81,7 +83,7 @@ class PresetTests(unittest.TestCase):
                 ("app.json", "[" * 100000, "not valid JSON"),
                 ("app.json", '{"zones": {"top": {}, "top": {}}}', "'top' appears twice"),
                 ("app.json", "[]", "needs these fields: name, source, zones"),
-                ("app.json", json.dumps({**good, "extra": 1}), "It can also have: size, larger_ok, limits"),
+                ("app.json", json.dumps({**good, "extra": 1}), "It can also have: size, larger_ok, limits, long_video"),
                 ("app.json", json.dumps({**good, "size": [1920, 1080]}), "'size' needs exactly width and height"),
                 ("app.json", json.dumps({**good, "size": {"width": 1921, "height": 1080}}), "even whole numbers"),
                 ("app.json", json.dumps({**good, "size": {"width": 1920, "height": 2}}), "from 240 to 8192"),
@@ -89,6 +91,9 @@ class PresetTests(unittest.TestCase):
                 ("app.json", json.dumps({**good, "limits": {"max_cuts": 5}}), "'limits' can only have min_duration"),
                 ("app.json", json.dumps({**good, "limits": {"max_shot": 0}}), "must be a number of seconds above 0"),
                 ("app.json", json.dumps({**good, "limits": {"min_duration": 500}}), "cannot be larger than"),
+                ("app.json", json.dumps({**good, "long_video": {"over": 60}}), "needs exactly over and note"),
+                ("app.json", json.dumps({**good, "long_video": {"over": 180, "note": "x"}}), "below 'max_duration'"),
+                ("app.json", json.dumps({**good, "long_video": {"over": 60, "note": ""}}), "must be text"),
                 ("app.json", json.dumps({**good, "source": " "}), "'source' must be text"),
                 ("app.json", json.dumps({**good, "zones": {}}), "at least one zone"),
                 ("app.json", json.dumps({**good, "zones": {"left": {}}}), "unknown zone 'left'"),

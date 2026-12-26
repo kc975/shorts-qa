@@ -1,4 +1,5 @@
 """Tests for the safe-zone sheet and the HTML report. The preset files have their own tests in test_platforms.py."""
+import html
 import json
 import re
 import subprocess
@@ -64,12 +65,19 @@ class HtmlTests(CheckerCase):
         report, text = json.loads(run.stdout), self.read(self.tmp / "frames" / "shorts-qa-report.html")
         self.assertIn("a&amp;b &lt;i&gt;.mp4", text)
         self.assertNotIn("<i>", text)
-        self.assertEqual(text.count("data:image/jpeg"), 5)
+        shots = next(c for c in report["checks"] if c["id"] == "key_frames")["data"]["shot_times"]
+        self.assertEqual(text.count("data:image/jpeg"), 5 + len(shots))
+        self.assertGreater(len(shots), 1)
+        for item in report["not_checked"]:
+            self.assertIn(html.escape(item), text)
         self.assertEqual({c["id"] for c in report["checks"] if c["fix"]},
                          {"dead_air", "frozen_picture"})
         for item in report["checks"]:
             self.assertIn(item["detail"], text)
             self.assertIn(item["fix"] or "", text)
+        for item in report["checks"]:  # the fix list says when, so nobody has to look it up in the table
+            if item["fix"]:
+                self.assertIn(f"</strong> {item['detail']}. {item['fix']}</li>", text)
         self.assertRegex(text, r'class="silent" style="left:37\.\d+%;width:2[45]\.\d+%"')
         self.assertIn('class="frozen" style="left:0.00%', text)
 

@@ -41,6 +41,7 @@ The video shape is 1080x1920 unless you add your own. This one is for wide video
 | `size` | Optional. The best size in pixels, which also sets the shape. Normally 1080x1920. |
 | `larger_ok` | Optional. Write `true` if the app shows bigger videos, such as 4K, in full quality. Normally `false`. |
 | `limits` | Optional. Only the limits that differ from the normal ones below. |
+| `long_video` | Optional. For a length the app allows but doesn't like. `over` is a number of seconds and `note` is what to tell people, such as `{"over": 180, "note": "This app shows longer videos to fewer people"}`. |
 
 | Zone | Colour | What it covers |
 |---|---|---|
@@ -55,7 +56,7 @@ The video shape is 1080x1920 unless you add your own. This one is for wide video
 | `max_duration` | 180 | A longer video fails |
 | `max_silence` | 0.8 | Warns about silent gaps this long |
 | `max_static` | 4 | Warns when nothing moves for this long |
-| `max_black` | 1 | Warns when the picture is completely black for this long. An ending may be twice as long |
+| `max_black` | 1 | Warns when the picture is completely black for this long. An ending may be twice as long, an opening only half as long |
 | `max_shot` | 3 | Adds a note when shots are longer than this on average |
 
 Each zone is a box. All four numbers are shares of the picture from 0 to 1, so `0.25` means 25%:

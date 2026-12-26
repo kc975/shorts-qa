@@ -21,7 +21,7 @@ class ReportTests(CheckerCase):
         first, second = self.check(self.good), self.check(self.good)
         self.assert_output(first, 0, "RESULT: PASS")
         self.assertEqual(first.stdout, second.stdout)
-        stills = list((self.tmp / "frames").glob("*.jpg"))
+        stills = list((self.tmp / "frames").glob("shorts-qa-[1-5]-*.jpg"))
         self.assertEqual(len({f.read_bytes() for f in stills}), 5, "expected 5 different stills")
         self.assertTrue((self.tmp / "frames" / "shorts-qa-contact-sheet.png").is_file())
 
@@ -33,8 +33,51 @@ class ReportTests(CheckerCase):
         broken = self.tmp / "broken.mp4"
         broken.write_text("not a video")
         self.assert_output(self.check(broken), 2, "could not read 'broken.mp4'")
-        self.assert_output(self.check(self.tmp / "nope.mp4"), 2, "no file found named 'nope.mp4'")
+        self.assert_output(self.check(self.tmp / "nope.mp4"), 2, "no file found named 'nope.mp4'", "drag the file")
         self.assertEqual(json.loads(self.check(broken, "--json").stdout)["result"], "ERROR")
+
+    def test_typing_mistakes_get_a_short_answer(self):
+        for words, answer in ((["my", "video.mp4"], 'put quotes around it, like "my video.mp4"'), ([], "drag the video"),
+                              (["a.mp4", "--platfrom"], "unrecognized arguments: --platfrom."),
+                              (["a.mp4", "--platform", "snap"], "invalid choice: 'snap'")):
+            with self.subTest(words):
+                run = self.check(*words)
+                self.assert_output(run, 2, "ERROR: ", answer, "add --help")
+                self.assertLess(len(run.stderr.splitlines()), 4, run.stderr)
+
+    def test_a_second_run_says_it_replaces_the_first(self):
+        folder = self.tmp / "twice"
+        first, second = (self.check(self.good, "--frames-dir", str(folder)) for _ in range(2))
+        self.assertNotIn("Replacing", first.stderr)
+        self.assertIn("Replacing the results of an earlier run in the folder 'twice'", second.stderr)
+        self.assert_output(second, 0)  # also checks that no folder path is shown
+
+    def test_a_wrong_file_leaves_the_earlier_results_alone(self):
+        folder = self.tmp / "kept"
+        self.check(self.good, "--html", "--frames-dir", str(folder))
+        before = {file.name: file.read_bytes() for file in folder.iterdir()}
+        self.assertIn("shorts-qa-report.html", before)
+        fake = self.tmp / "fake.mp4"
+        fake.write_text("hello")
+        for words in ([str(fake), "--html"], ["nope.mp4", "--html"], [str(self.tmp), "--html"], ["--diff", str(self.good), "nope.mp4"]):
+            with self.subTest(words):
+                run = self.check(*words, "--frames-dir", str(folder))
+                self.assertEqual(run.returncode, 2)
+                self.assertNotIn("Replacing", run.stderr)
+                self.assertEqual({file.name: file.read_bytes() for file in folder.iterdir()}, before)
+
+    def test_report_says_what_was_not_checked(self):
+        lines = self.check(self.good).stdout.splitlines()
+        start = lines.index("Not checked, so please look and listen yourself:")
+        self.assertIn("Whether YouTube Shorts covers any text", lines[start + 1])
+        self.assertIn("(4 pictures, from all 4 shots it found)", lines[start + 1])
+        self.assertIn("Listen to the whole video once.", lines[start + 2])
+        self.assertEqual(lines[start + 3], "RESULT: PASS")
+        report = json.loads(self.check(self.good, "--json", "--max-duration", "5").stdout)
+        self.assertIn("Anything after 5.00s", report["not_checked"][-1])
+        silent = self.make("mute.mp4", sound=None)
+        report = json.loads(self.check(silent, "--json", "--allow-silent").stdout)
+        self.assertEqual(len(report["not_checked"]), 1, "there is no sound to listen to")
 
     def test_missing_ffmpeg_gives_clear_error(self):
         self.assert_output(self.check(self.good, env={**os.environ, "PATH": ""}), 2,
@@ -55,6 +98,43 @@ class ListTests(unittest.TestCase):
         pairs = [[at, at + 1] for at in range(12)]
         self.assertTrue(check_short.describe(pairs).endswith("9.00s to 10.00s and 2 more"))
         self.assertNotIn("more", check_short.describe(pairs[:10]))
+
+
+class ShotTests(CheckerCase):
+    """One picture from every shot, so a caption in a single shot can't hide between five stills."""
+
+    def test_moments_cover_every_shot_and_long_shots_get_more(self):
+        self.assertEqual(check_short.shot_moments([2, 4], 6), ([1, 3, 5], 3, 3))
+        self.assertEqual(check_short.shot_moments([], 8), ([8 / 6, 4, 8 * 5 / 6], 1, 1))
+        moments, shots, covered = check_short.shot_moments(list(range(1, 60)), 60)  # 60 shots, but only 30 pictures
+        self.assertEqual((len(moments), shots, covered), (30, 60, 30))
+        self.assertLess(moments[0], 3)
+        self.assertGreater(moments[-1], 57)
+
+    def test_a_caption_in_one_shot_is_on_the_sheet(self):
+        # White from 2.2 to 3.8 seconds, in the title area. The five stills are at 0, 2, 4, 6 and 7.9 seconds.
+        video = self.make("caption.mp4", video=f"{CUTS},drawbox=x=100:y=1600:w=600:h=200:color=white:t=fill:"
+                                               "enable='between(t,2.15,3.75)'")
+        self.assert_checks(video, "PASS")
+        sheet = self.tmp / "frames" / check_short.SHOTS_NAME
+        size = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=width,height", "-of", "csv=p=0",
+                               str(sheet)], capture_output=True, text=True, check=True).stdout.strip()
+        self.assertEqual(size, "1488,652")  # four pictures side by side
+        levels = [subprocess.run(["ffmpeg", "-v", "error", "-i", str(sheet), "-vf",
+                                  f"crop=150:30:{x * 372 + 50}:550,scale=1:1,format=gray", "-f", "rawvideo", "-"],
+                                 capture_output=True, check=True).stdout[0] for x in range(4)]
+        self.assertEqual(max(levels), levels[1], levels)
+        self.assertGreater(levels[1], 180)
+
+    def test_old_shot_pictures_are_cleared_first(self):
+        folder = self.tmp / "old-shots"
+        folder.mkdir()
+        (folder / check_short.SHOTS_NAME).write_text("from another video")
+        with mock.patch.object(check_short, "save_shots", return_value=[]):
+            args = check_short.build_parser().parse_args([str(self.good)])
+            report, _ = check_short.check(self.good, folder, args)
+        self.assertFalse((folder / check_short.SHOTS_NAME).exists())
+        self.assertIn("pictures could not be saved", report["not_checked"][0])
 
 
 class PresetShapeTests(CheckerCase):
@@ -85,11 +165,25 @@ class PresetShapeTests(CheckerCase):
         report = json.loads(self.check(slow, "--platform", "youtube", "--json", "--max-duration", "5").stdout)
         self.assertEqual((report["result"], report["changed_settings"]), ("FAIL", {"max_duration": 5.0}))
 
+    def test_each_vertical_app_has_its_own_longest_length(self):
+        # Small and slow, so three minutes is quick to make. Only the length matters here.
+        video = self.make("long.mp4", "270x480", seconds=185, video="fps=2", sound="volume=1")
+        for platform, status, words in (("shorts", "FAIL", "allowed 3s to 180s"), ("tiktok", "PASS", "allowed 3s to 3600s"),
+                                        ("reels", "NOTE", "won't recommend reels over 3 minutes")):
+            with self.subTest(platform):
+                report = json.loads(self.check(video, "--platform", platform, "--json").stdout)
+                length = next(c for c in report["checks"] if c["id"] == "duration")
+                self.assertEqual(length["status"], status, length)
+                self.assertIn(words, length["detail"])
+                self.assertEqual(report["changed_settings"], {})
+
     def test_wrong_shape_suggests_the_apps_that_fit(self):
         wide = self.make("wide-hint.mp4", "1920x1080")
+        tall = [name for name, app in presets.load().items() if app["size"] == (1080, 1920)]  # a new app may join these
+        self.assertLessEqual({"reels", "shorts", "tiktok"}, set(tall))
         self.assert_output(self.check(wide), 1, "Export in a 9:16 vertical shape", "check it with --platform youtube.")
         self.assert_output(self.check(self.good, "--platform", "youtube"), 1, "Export in a 16:9 wide shape",
-                           "check it with --platform reels, shorts or tiktok.")
+                           f"check it with --platform {', '.join(tall[:-1])} or {tall[-1]}.")
         self.assertEqual(check_short.other_apps(2.35), "")
 
 
@@ -137,6 +231,15 @@ class BarTests(CheckerCase):
         box = "drawbox=w=iw:h=500:t=fill:c=black:enable='lt(t,2)'"
         video = self.make("part.mp4", video=f"{CUTS},{box},{box.replace('w=iw', 'y=1420:w=iw')}")
         self.assert_checks(video, "WARN", black_bars="WARN")
+
+    def test_share_of_frames_is_close_to_the_truth(self):
+        # Just over half must FAIL. With too few pictures it was rounded down to exactly half, which only warns.
+        for share, status in ((0.55, "FAIL"), (0.45, "WARN")):
+            with self.subTest(share):
+                box = f"drawbox=w=iw:h=500:t=fill:c=black:enable='gte(t,{8 * (1 - share) - 0.05})'"
+                video = self.make(f"share{share}.mp4", video=f"{CUTS},{box},{box.replace('w=iw', 'y=1420:w=iw')}")
+                data = self.assert_checks(video, status, black_bars=status)
+                self.assertAlmostEqual(data["black_bars"]["share_of_frames"], share, delta=0.02)
 
     def test_dark_bottom_edge_is_not_a_bar(self):
         dark = self.make("dark.mp4", video=f"{CUTS},drawbox=y=1500:w=iw:h=420:t=fill:c=black")
@@ -213,9 +316,19 @@ class SoundTests(CheckerCase):
         self.assert_checks(video, "FAIL", audio_track="FAIL", loudness="SKIP", dead_air="SKIP")
         self.assert_checks(video, "PASS", "--allow-silent", audio_track="SKIP", loudness="SKIP", dead_air="SKIP")
 
+    def test_the_default_track_is_measured_even_if_it_is_not_first(self):
+        # The first track can be heard, but players start with the second one, which is silent.
+        video = self.tmp / "tracks.mp4"
+        subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-y", "-i", str(self.good), "-f", "lavfi", "-i",
+                        "anullsrc=duration=8", "-map", "0:v", "-map", "0:a", "-map", "1:a", "-c:v", "copy", "-c:a",
+                        "aac", "-disposition:a:0", "0", "-disposition:a:1", "default", str(video)], check=True)
+        self.assert_checks(video, "FAIL", loudness="FAIL", dead_air="SKIP")
+
     def test_very_quiet_sound_warns_unless_allowed(self):
-        # The tone is about -18 LUFS. The limit is -24, so one clip is just inside and one is well outside.
-        self.assert_checks(self.make("soft.mp4", sound="volume=-4dB"), "PASS")
+        # The tone is about -18 LUFS. The limit is -20, so one clip is just inside and two are outside.
+        self.assert_checks(self.make("soft.mp4", sound="volume=-1dB"), "PASS")
+        self.assert_checks(self.make("low.mp4", sound="volume=-5dB"), "WARN", loudness="WARN")
+        self.assert_output(self.check(self.tmp / "low.mp4"), 0, "Loudness: quiet, ", "Turn the sound up.")
         video = self.make("faint.mp4", sound="volume=-14dB")
         data = self.assert_checks(video, "WARN", loudness="WARN")
         self.assertAlmostEqual(data["loudness"]["lufs"], -32, delta=1.5)
@@ -243,7 +356,47 @@ class SoundTests(CheckerCase):
         self.assert_output(self.check(video), 0, "but the picture stops at 5.00s and the sound goes on")
 
     def test_clipping_warns(self):
-        self.assert_checks(self.make("loud.mp4", sound="volume=40"), "WARN", loudness="WARN")
+        video = self.make("loud.mp4", sound="volume=40")
+        self.assert_checks(video, "WARN", loudness="WARN")
+        self.assert_output(self.check(video), 0, "peaks are cut off and may crackle", "before you export")
+
+    def test_loud_sound_that_only_touches_the_top_passes(self):
+        # Only about five samples reach 0 dB. Nobody can hear that, but the old check called it distorted.
+        video = self.make("full.mov", sound="aeval='if(between(t,3,3.0001),pow(-1,n),val(0))'", codec="pcm_s16le")
+        data = self.assert_checks(video, "PASS")["loudness"]
+        self.assertGreaterEqual(data["peak_db"], check_short.CLIP_DB)
+        self.assertGreater(data["clipped_share"], 0)
+
+    def test_left_and_right_problems_warn(self):
+        for name, pan, words in (("right", "c0=c0|c1=0*c0", "the right side is silent"),
+                                 ("left", "c0=0*c0|c1=c0", "the left side is silent"),
+                                 ("weak", "c0=c0|c1=0.1*c0", "the right side is 20 dB quieter"),
+                                 ("cancel", "c0=c0|c1=-1*c0", "cancel each other out")):
+            with self.subTest(name):
+                video = self.make(f"side-{name}.mp4", sound=f"volume=6dB,pan=stereo|{pan}")
+                self.assert_checks(video, "WARN", audio_track="WARN")
+                self.assert_output(self.check(video), 0, words, "set the voice to mono or centre it")
+
+    def test_normal_stereo_passes(self):
+        # A sound that leans to one side, and two different sounds, are ordinary mixing choices.
+        for name, sound in (("lean", "volume=6dB,pan=stereo|c0=c0|c1=0.4*c0"),
+                            ("two", "asplit[a][b];[b]afreqshift=shift=200[c];[a][c]join=inputs=2:channel_layout=stereo")):
+            with self.subTest(name):
+                self.assert_checks(self.make(f"{name}.mp4", sound=sound), "PASS")
+
+    def test_part_that_is_much_quieter_gets_a_note_with_times(self):
+        video = self.make("line.mp4", sound="volume=enable='between(t,3,6)':volume=-16dB")
+        data = self.assert_checks(video, "PASS", loudness="NOTE")["loudness"]
+        self.assert_near(data["quiet_parts"][0], [3, 6], 0.4)
+        self.assert_output(self.check(video), 0, "much quieter than the rest at ")
+        # A silent gap already has its own warning, so it is not listed twice.
+        gap = self.make("gap2.mp4", sound="volume=enable='between(t,3,5)':volume=0")
+        self.assertEqual(self.assert_checks(gap, "WARN", dead_air="WARN")["loudness"]["quiet_parts"], [])
+
+    def test_phone_quality_sound_warns(self):
+        video = self.make("phone.mp4", sound="aresample=8000")
+        self.assert_checks(video, "WARN", audio_track="WARN")
+        self.assert_output(self.check(video), 0, "only 8000 Hz", "44100 or 48000 Hz")
 
 
 class MovementTests(CheckerCase):
@@ -257,6 +410,20 @@ class MovementTests(CheckerCase):
         video = self.make("photo.mp4", video="loop=loop=-1:size=1,trim=end=8")
         data = self.assert_checks(video, "WARN", frozen_picture="WARN", cut_pacing="NOTE")
         self.assert_near(data["frozen_picture"]["stretches"][0], [0, 8])
+
+    def test_a_still_part_counts_from_exactly_the_limit(self):
+        # The last picture stays up for one more moment after it starts, which used to be missed at the very end.
+        bars, moving = "smptebars=size=1080x1920:rate=10:duration=", "testsrc2=size=1080x1920:rate=10:duration=3"
+        for name, seconds, result in (("limit", 4, "WARN"), ("under", 3.8, "PASS")):
+            for place, order in (("end", "[a][b]"), ("start", "[b][a]")):
+                with self.subTest(name, place=place):
+                    video = self.make(f"{name}-{place}.mp4", video="null", seconds=seconds + 3,
+                                      picture=f"{moving}[a];{bars}{seconds}[b];{order}concat=n=2,format=yuv420p")
+                    found = {c["id"]: c for c in json.loads(self.check(video, "--json").stdout)["checks"]}
+                    self.assertEqual(found["frozen_picture"]["status"], result, found["frozen_picture"])
+                    if result == "WARN":
+                        start = 3 if place == "end" else 0
+                        self.assert_near(found["frozen_picture"]["data"]["stretches"][0], [start, start + 4], 0.05)
 
     def test_moving_shot_without_cuts_is_not_called_frozen(self):
         data = self.assert_checks(self.make("one_shot.mp4", video="null"), "PASS", cut_pacing="NOTE")
@@ -286,7 +453,7 @@ class MovementTests(CheckerCase):
         self.assert_near(data["cuts"], [2, 4, 6], 0.01)
         self.assertEqual({round(at) for at in data["ignored_flashes"]}, {1, 3, 5})
         self.assertAlmostEqual(max(data["ignored_flashes"]), 5.2, delta=0.01)
-        self.assert_output(self.check(self.tmp / "flashes.mp4"), 0, "3 cuts found, not counting brief flashes (slow")
+        self.assert_output(self.check(self.tmp / "flashes.mp4"), 0, "3 cuts found, not counting flashes or changing light (slow")
 
     def test_cut_hidden_by_a_flash_still_counts(self):
         data = self.assert_checks(self.make("hidden.mp4", video=f"{CUTS},{self.flash(4, 4.1)}"), "PASS")["cut_pacing"]
@@ -301,6 +468,36 @@ class MovementTests(CheckerCase):
         data = self.assert_checks(video, "PASS")["cut_pacing"]
         self.assertEqual({round(at) for at in data["cuts"]}, {1, 3, 5, 7})
         self.assertEqual(data["ignored_flashes"], [])
+
+    def test_a_lamp_that_goes_out_is_not_a_cut(self):
+        # The room gets darker for a second and then bright again, but it stays the same shot.
+        video = self.make("lamp.mp4", seconds=6, video="colorchannelmixer=rr=0.5:gg=0.5:bb=0.5:enable='between(t,1.95,2.95)'",
+                          picture="testsrc2=size=1080x1920:rate=30:duration=6,eq=brightness=0.3")
+        run = self.check(video, "--json")
+        data = {c["id"]: c["data"] for c in json.loads(run.stdout)["checks"]}["cut_pacing"]
+        self.assertEqual(data["cuts"], [], run.stdout)
+        self.assert_near(data["ignored_flashes"], [2, 3], 0.05)
+        self.assertIn("from the only shot", run.stdout)
+
+    def test_a_cut_into_movement_counts_once(self):
+        # The new shot jumps sideways in its second picture, so ffmpeg reports two jumps for the one cut.
+        video = self.make("moving.mp4", seconds=4, video="null", picture=(
+            "testsrc2=size=1080x1920:rate=30:duration=2[a];"
+            "smptebars=size=1400x1920:rate=30:duration=2,crop=1080:1920:'if(eq(n,0),0,110)':0[b];[a][b]concat=n=2,format=yuv420p"))
+        data = {c["id"]: c["data"] for c in json.loads(self.check(video, "--json").stdout)["checks"]}["cut_pacing"]
+        self.assert_near(data["cuts"], [2], 0.02)
+
+    def test_what_counts_as_the_same_shot(self):
+        room, other = bytes([40, 160, 90, 200] * 144), bytes([160, 40, 200, 90] * 144)
+        dark = bytes(value // 2 for value in room)
+        moved = bytes([40, 160, 200, 90] * 144)  # half of it still matches
+        self.assertTrue(check_short.is_light_change([room, dark], 1))
+        self.assertFalse(check_short.is_light_change([room, other], 1), "another picture")
+        self.assertFalse(check_short.is_light_change([room, room], 1), "a jump between two similar shots is a cut")
+        self.assertTrue(check_short.is_echo([other, room, room], [1, 2], 2))
+        self.assertFalse(check_short.is_echo([other, room, room], [2], 2), "no cut just before it")
+        self.assertFalse(check_short.is_echo([room, other, room], [1, 2], 2), "back to another shot")
+        self.assertFalse(check_short.is_echo([other, room, moved], [1, 2], 2), "too different")
 
     def test_a_similar_picture_without_a_flash_is_still_a_cut(self):
         dim, bright = bytes([10, 60] * 288), bytes([110, 160] * 288)
@@ -395,8 +592,13 @@ class BlackSceneTests(CheckerCase):
         self.assert_near(data["black_scenes"]["stretches"][0], [3, 5])
         self.assert_checks(video, "PASS", "--max-black", "2.5")
 
-    def test_black_opening_warns(self):
-        self.assert_checks(self.black("late.mp4", 0, 1.5), "WARN", black_scenes="WARN")
+    def test_black_opening_warns_sooner_than_other_black(self):
+        for length, result, expected in ((1.5, "WARN", {"black_scenes": "WARN"}), (0.5, "WARN", {"black_scenes": "WARN"}),
+                                         (0.4, "PASS", {})):
+            with self.subTest(length):
+                self.assert_checks(self.black(f"late{length}.mp4", 0, length), result, **expected)
+        self.assert_output(self.check(self.tmp / "late0.5.mp4"), 0, "completely black at 0.00s to 0.50s",
+                           "Cut the black off the start")
 
     def test_quick_dip_and_normal_ending_pass(self):
         self.assert_checks(self.black("dip.mp4", 3, 3.6), "PASS")

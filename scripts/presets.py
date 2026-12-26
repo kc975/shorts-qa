@@ -9,7 +9,7 @@ HERE = Path(__file__).resolve().parent
 FOLDER = HERE / "platforms" if (HERE / "platforms").is_dir() else HERE.parent / "platforms"
 ZONE_COLORS = {"buttons": "red", "caption": "orange", "top": "dodgerblue", "controls": "mediumpurple"}
 NEEDED = ("name", "source", "zones")
-OPTIONAL = ("size", "larger_ok", "limits")
+OPTIONAL = ("size", "larger_ok", "limits", "long_video")
 SIZE = {"width": 1080, "height": 1920}  # used by every preset that does not set its own
 SIZE_RANGE = (240, 8192)
 # Used for every limit a preset does not set. Starting points, not platform rules.
@@ -70,6 +70,20 @@ def read_limits(limits):
     return limits
 
 
+def read_long_video(long_video, limits):
+    """Return (seconds, note) for videos that are allowed but longer than the app likes, or None, or raise ValueError."""
+    if long_video is None:
+        return None
+    if not isinstance(long_video, dict) or set(long_video) != {"over", "note"}:
+        raise ValueError("'long_video' needs exactly over and note")
+    over, note = long_video["over"], long_video["note"]
+    if type(over) not in (int, float) or not 0 < over < limits["max_duration"]:
+        raise ValueError("'over' in 'long_video' must be a number of seconds below 'max_duration'")
+    if not isinstance(note, str) or not note.strip():
+        raise ValueError("'note' in 'long_video' must be text")
+    return over, note
+
+
 def read(path):
     """Return one file as a dictionary with every field filled in, or raise ValueError."""
     if not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*\.json", path.name):
@@ -87,10 +101,11 @@ def read(path):
         raise ValueError("'zones' needs at least one zone")
     if type(preset.get("larger_ok", False)) is not bool:
         raise ValueError("'larger_ok' must be true or false")
+    limits = read_limits(preset.get("limits", {}))
     return {"name": preset["name"], "source": preset["source"],
             "zones": {zone: read_box(zone, box) for zone, box in preset["zones"].items()},
             "size": read_size(preset.get("size", SIZE)), "larger_ok": preset.get("larger_ok", False),
-            "limits": read_limits(preset.get("limits", {}))}
+            "limits": limits, "long_video": read_long_video(preset.get("long_video"), limits)}
 
 
 @functools.lru_cache(maxsize=None)

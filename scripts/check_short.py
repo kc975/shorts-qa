@@ -22,6 +22,7 @@ import subprocess
 import sys
 import tempfile
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 if __package__:  # installed with pip
@@ -31,12 +32,13 @@ else:  # run straight from the scripts folder
     import html_report
     import presets
 
-VERSION = "1.2.0"  # keep in step with SKILL.md and pyproject.toml
+VERSION = "1.3.0"  # keep in step with SKILL.md and pyproject.toml
 MIN_SHORT_SIDE = 720     # the right shape, with a short side of at least this, only gets a WARN for its size
 ASPECT_TOLERANCE = 0.01  # 1 percent
 TIMEOUT_SECONDS = 600
 FRAME_NAMES = ("start", "25pct", "50pct", "75pct", "end")
 SHEET_NAME = "shorts-qa-contact-sheet.png"
+SHOTS_NAME = "shorts-qa-every-shot.jpg"
 HTML_NAME = "shorts-qa-report.html"
 
 # Limits below are this project's starting points, not platform rules.
@@ -55,12 +57,17 @@ BAR_FAIL_SHARE = 0.5    # bars in over half the frames = FAIL
 BAR_WARN_SHARE = 0.1    # bars in over a tenth of the frames = WARN
 CUT_SCORE = 0.2         # how different two frames must be to count as a cut (0 to 1)
 SMALL_SIDE = 18         # tiny grey copies are enough to spot flashes
-SHEET_SIDE = 360        # short side of each picture on the safe-zone sheet
+SHEET_SIDE = 360        # short side of each picture on the safe-zone sheets
+SHOT_SECONDS = 3        # take another picture for every this many seconds inside one shot
+MAX_SHOTS = 30          # but no more than this many in all
 FLASH_SECONDS = 0.3     # look this far on both sides of a jump for the same picture
 FLASH_LIGHT = 25        # a flash changes the average brightness by at least this much (0 to 255)
 FLASH_MATCH = 0.85      # how alike the pictures around a flash must be (1 = same)
 FLASH_TRACE = 0.75      # how much of the shot must still show through the flash itself (1 = all)
 FLASH_BLANK = 8         # or the flash is this close to one plain colour (0 to 255)
+SAME_SHOT = 0.8         # two pictures in a row this alike, apart from their brightness, show the same shot
+SAME_SHOT_LIGHT = 15    # and this much brighter or darker means a lamp flickered or something burst with light
+ECHO_MATCH = 0.5        # right after a cut, a picture this much like the last one belongs to that cut
 FADE_SECONDS = 1.0      # a fade to black can start this long before the black
 FADE_KEEP = 0.8         # a picture this bright, next to the brightest one before the fade, is clear enough
 STRIP_DARK = 48         # an empty strip is at least this dark (0 to 255)
@@ -84,13 +91,24 @@ SLAB_LIT = 0.05         # this share of the picture must stay lit outside it
 SLAB_ELSE = 0.2         # at most this share of the rest may change
 SLAB_MOVED = 0.2        # and little black may sit elsewhere in the next picture over, as a passing object would
 SLAB_JOIN = 0.5         # blinks closer together than this are listed as one stretch
+BAR_SAMPLES = 60        # look at this many pictures for bars, so a share is right to within 2 percent
 FREEZE_NOISE = 0.003    # differences smaller than this count as "nothing moved"
 SILENCE_DB = -40        # quieter than this counts as silence
 MUTE_DB = -45           # a track with a lower average is effectively mute
-QUIET_LUFS = -24        # quieter than US television aims for (ATSC A/85), so very quiet next to other videos
+QUIET_LUFS = -20        # 6 dB under the common -14 target, so clearly quieter than other videos
+VERY_QUIET_LUFS = -24   # quieter than US television aims for (ATSC A/85)
 NO_LUFS = -70           # the meter shows this when there is too little sound to measure
 SOUND_TAIL = 1.0        # sound may outlast the picture by this many seconds, such as a ringing last note
 CLIP_DB = -0.05         # peaks at (or rounding to) 0 dB may be distorted
+CLIP_SHARE = 0.00003    # but only if at least this share of the sound sits flat at the top, not one stray peak
+QUIET_PART = 12         # a part this many LU quieter than the whole video stands out
+QUIET_SECONDS = 1.5     # if it lasts at least this long
+FAINT_LUFS = -60        # anything quieter than this is as good as silent
+METER_SECONDS = 0.4     # the loudness meter looks this far back each time
+SIDE_GAP = 15           # one side this many dB quieter than the other is nearly gone
+MONO_LOSS = 10          # losing this many dB when both sides are added together means they cancel out
+LOW_RATE = 22050        # sound stored at a lower rate than this has no clear high notes, like a phone call
+BROKEN_PARTS = 2        # this many damaged pieces is worth a warning. Healthy clips, even roughly trimmed ones, had none
 
 MAX_LISTED = 10         # silent or still stretches to write out before only counting the rest
 LONG_VIDEO = 300        # tell people to wait if there is more than this many seconds to scan
@@ -162,6 +180,24 @@ def probe(ffprobe, video):
     if kind == "image2" or kind.endswith("_pipe"):  # ffprobe's names for still pictures
         raise CannotCheck(f"'{video.name}' is a picture, not a video.")
     return info
+
+
+def is_cut_short(video):
+    """True if an MP4 or MOV file ends before the picture and sound data it says it holds."""
+    size, at = video.stat().st_size, 0
+    with video.open("rb") as file:
+        while at + 8 <= size:  # these files are a row of boxes, and each one starts with its length and name
+            file.seek(at)
+            head = file.read(16)
+            length = int.from_bytes(head[:4], "big")
+            if length == 1:  # too big for the short number, so the real length comes after the name
+                length = int.from_bytes(head[8:], "big")
+            if length < 8:  # 0 means "until the end of the file"
+                return False
+            at += length
+            if at > size:
+                return head[4:8] == b"mdat"
+    return False
 
 
 def picture_length(ffprobe, video, stream):
@@ -244,7 +280,7 @@ def extract_frames(ffmpeg, video, stream, seconds, folder, preset, held_from, be
     saved, failed = [], []
     try:
         folder.mkdir(parents=True, exist_ok=True)
-        for name in [*names, HTML_NAME]:  # Old pictures must never be mistaken for new ones.
+        for name in [*names, SHOTS_NAME, HTML_NAME]:  # Old pictures must never be mistaken for new ones.
             (folder / name).unlink(missing_ok=True)
         # Another run may clear the folder at any moment, so build the pictures out of its reach.
         with tempfile.TemporaryDirectory(dir=folder, prefix=".shorts-qa-") as private:
@@ -281,11 +317,59 @@ def save_frames(ffmpeg, video, stream, seconds, targets, preset, held_from, befo
         make_sheet(ffmpeg, targets, sheet, preset)
 
 
-def save_still(ffmpeg, video, stream, at, target):
+def save_still(ffmpeg, video, stream, at, target, resize="null"):
     run([ffmpeg, "-v", "error", "-nostdin", "-y", *LOCAL_ONLY,
          "-ss", f"{at:.3f}", "-i", str(video), "-map", f"0:{stream['index']}",
-         "-vf", f"{rotation(stream)[1]}null", "-frames:v", "1", "-q:v", "3", "-update", "1", target.name],
+         "-vf", f"{rotation(stream)[1]}{resize}", "-frames:v", "1", "-q:v", "3", "-update", "1", target.name],
         folder=target.parent)
+
+
+def shot_moments(cuts, seconds):
+    """Return (list of moments to take a picture, number of shots, number of shots with a picture).
+
+    Every shot gets one from its middle, and a long shot gets more, because its text can change.
+    """
+    edges = [0, *cuts, seconds]
+    moments = []  # (time, which shot)
+    for shot, (start, end) in enumerate(zip(edges, edges[1:])):
+        parts = max(1, math.ceil((end - start) / SHOT_SECONDS))
+        moments += [(start + (end - start) * (part + 0.5) / parts, shot) for part in range(parts)]
+    if len(moments) > MAX_SHOTS:  # spread them out evenly over the video
+        moments = [moments[int((at + 0.5) * len(moments) / MAX_SHOTS)] for at in range(MAX_SHOTS)]
+    return [at for at, _ in moments], len(edges) - 1, len({shot for _, shot in moments})
+
+
+def save_shots(ffmpeg, video, stream, moments, late, folder, preset):
+    """Save one sheet with a picture from each moment, coloured boxes included. Return [(time, small JPEG)]."""
+    width, height = scaled(preset["size"], SHEET_SIDE)
+    columns = 3 if width > height else 6
+    try:
+        with tempfile.TemporaryDirectory(dir=folder, prefix=".shorts-qa-") as private:
+            def one(item):
+                target = Path(private, f"shot-{item[0]:02d}.jpg")
+                save_still(ffmpeg, video, stream, item[1] + late, target,
+                           f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
+                           f"pad={width}:{height}:-1:-1:gray,setsar=1")
+                return item[1], target
+            with ThreadPoolExecutor(3) as pool:
+                taken = [(at, target) for at, target in pool.map(one, enumerate(moments)) if was_saved(target)]
+            if not taken:
+                return []
+            for place, (_, target) in enumerate(taken):  # ffmpeg reads numbered pictures without gaps
+                target.rename(Path(private, f"ready-{place:02d}.jpg"))
+            sheet = Path(private, SHOTS_NAME)
+            rows = math.ceil(len(taken) / columns)
+            run([ffmpeg, "-v", "error", "-nostdin", "-y", "-i", "ready-%02d.jpg", "-vf",
+                 f"format=rgb24,{zone_boxes(preset)},pad={width + 12}:{height + 12}:6:6:white,"
+                 f"tile={min(columns, len(taken))}x{rows}:color=white",
+                 "-frames:v", "1", "-q:v", "3", "-update", "1", sheet.name], folder=Path(private))
+            if not was_saved(sheet):
+                return []
+            shots = [(at, Path(private, f"ready-{place:02d}.jpg").read_bytes()) for place, (at, _) in enumerate(taken)]
+            os.replace(sheet, folder / SHOTS_NAME)
+            return shots
+    except OSError as error:
+        raise CannotCheck(f"the frames folder cannot be used ({error.strerror}).")
 
 
 def was_saved(path):
@@ -293,13 +377,17 @@ def was_saved(path):
     return path.is_file() and path.stat().st_size > 0
 
 
+def zone_boxes(preset):
+    """Return the ffmpeg filters that draw the areas an app covers."""
+    return ",".join(f"drawbox=x=iw*{x}:y=ih*{y}:w=iw*{w}:h=ih*{h}:color={presets.ZONE_COLORS[name]}@{alpha}:t={edge}"
+                    for name, (x, y, w, h) in preset["zones"].items() for alpha, edge in ((0.3, "fill"), (1, 3)))
+
+
 def make_sheet(ffmpeg, frames, sheet, preset):
     """Put the frames together with the commonly covered areas tinted. Wide ones are stacked so they stay readable."""
     width, height = scaled(preset["size"], SHEET_SIDE)
-    boxes = ",".join(f"drawbox=x=iw*{x}:y=ih*{y}:w=iw*{w}:h=ih*{h}:color={presets.ZONE_COLORS[name]}@{alpha}:t={edge}"
-                     for name, (x, y, w, h) in preset["zones"].items() for alpha, edge in ((0.3, "fill"), (1, 3)))
     chains = [f"[{i}:v]scale={width}:{height}:force_original_aspect_ratio=decrease,"
-              f"pad={width}:{height}:-1:-1:gray,setsar=1,format=rgb24,{boxes},"
+              f"pad={width}:{height}:-1:-1:gray,setsar=1,format=rgb24,{zone_boxes(preset)},"
               f"pad={width + 12}:{height + 12}:6:6:white[f{i}]"
               for i in range(len(frames))]
     joined = "".join(f"[f{i}]" for i in range(len(frames)))
@@ -313,16 +401,17 @@ def scan_picture(ffmpeg, video, stream, seconds, max_static, shape=tuple(presets
                  max_black=presets.LIMITS["max_black"]):
     """Watch the whole picture once. Return cut times, frozen stretches, when the last picture
     starts, where a cut-off file stops (or None), flash times, the black ending (or None), black stretches,
-    and the tiny grey copies with their times."""
+    the tiny grey copies with their times, and how many pictures can't be decoded."""
     (width, height), tiny = scaled(shape, SAMPLE_SIDE), scaled(shape, SMALL_SIDE)
     filters = (f"{rotation(stream)[1]}setpts=PTS-STARTPTS,scale={width}:{height},format=yuv420p,"
-               f"freezedetect=n={FREEZE_NOISE}:d={max_static},"
+               # It can't see how long the last picture stays up, so ask for shorter ones and measure them below.
+               f"freezedetect=n={FREEZE_NOISE}:d={max_static * 0.75:.3f},"
                "select='gte(scene,0)',signalstats,metadata=print:file=-,"
                # Renumber the tiny copies, so ffmpeg writes one for each picture. It may repeat the last one.
                f"scale={tiny[0]}:{tiny[1]},format=gray,settb=1/25,setpts=N,fps=25")
     try:
         with tempfile.TemporaryDirectory() as folder:
-            result = run([ffmpeg, "-v", "error", "-nostdin", *LOCAL_ONLY, "-t", f"{seconds:.3f}",
+            result = run([ffmpeg, "-v", "repeat+level+warning", "-nostdin", *LOCAL_ONLY, "-t", f"{seconds:.3f}",
                           "-i", str(video), "-map", f"0:{stream['index']}", "-vf", filters,
                           "-r", "25", "-f", "rawvideo", "small.raw"], folder=folder, seconds=seconds)
             small = Path(folder, "small.raw")
@@ -349,37 +438,45 @@ def scan_picture(ffmpeg, video, stream, seconds, max_static, shape=tuple(presets
     if result.returncode != 0 or at is None:
         raise CannotCheck("ffmpeg could not scan the picture. The file may be damaged.")
     # A held last frame can also end early, so only call it cut off if ffmpeg reported damage too.
-    stops = round(at, 2) if result.stderr.strip() and seconds - at > MISSING_END + gap else None
+    stops = round(at, 2) if re.search(r"\[(error|fatal)\]", result.stderr) and seconds - at > MISSING_END + gap else None
+    frozen = [pair for pair in gaps(frozen, seconds) if round(pair[1] - pair[0], 2) >= max_static]
     size = tiny[0] * tiny[1]
     copies = [raw[start:start + size] for start in range(0, len(raw), size)][:len(times)]
     if len(raw) < size * len(times):  # some are missing, so they can't be matched to the pictures
         copies = []
-    flashes = [jump for jump in jumps if copies and is_flash(copies, times, jump)]
+    if copies:
+        jumps = [jump for jump in jumps if not is_echo(copies, jumps, jump)]
+    flashes = [jump for jump in jumps if copies and (is_flash(copies, times, jump) or is_light_change(copies, jump))]
     cuts = [jump for jump in jumps if jump not in flashes]
     black = gaps(black_stretches(brightest, times, seconds, max_black), seconds)
-    return ([round(times[cut], 2) for cut in cuts], gaps(frozen, seconds), at, stops,
-            [round(times[flash], 2) for flash in flashes], black_ending(copies, brightest, times, cuts), black, (copies, times))
+    return ([round(times[cut], 2) for cut in cuts], frozen, at, stops,
+            [round(times[flash], 2) for flash in flashes], black_ending(copies, brightest, times, cuts), black, (copies, times),
+            broken_parts(result.stderr))
 
 
 def black_stretches(brightest, times, seconds, max_black):
-    """Return [start, end] for every completely black stretch of at least `max_black` seconds."""
+    """Return [start, end] for every completely black stretch of at least `max_black` seconds.
+
+    An ending may be twice as long, because fading out is normal. An opening may only be half as long,
+    because people decide in the first moment whether to keep watching.
+    """
     found, start = [], None
     for level, at in zip([*brightest, 255], [*times, seconds]):  # the extra bright one closes a black ending
         if level <= BLACK_LEVEL:
             start = at if start is None else start
         elif start is not None:
-            fades_out = at == seconds and start > 0  # ending on black is normal, so allow twice as long
-            if round(at - start, 2) >= max_black * (2 if fades_out else 1):
+            allowed = 0.5 if start == times[0] else 2 if at == seconds else 1
+            if round(at - start, 2) >= round(max_black * allowed, 2):
                 found.append([start, at])
             start = None
     return found
 
 
-def outside(pairs, black):
-    """Leave out still stretches that are really black scenes, so one problem is not reported twice."""
+def outside(pairs, black, share=0.9):
+    """Leave out stretches that are mostly inside another problem, so one problem is not reported twice."""
     def covered(start, end):
         return sum(max(0, min(end, b) - max(start, a)) for a, b in black) / (end - start)
-    return [pair for pair in pairs if covered(*pair) < 0.9]
+    return [pair for pair in pairs if covered(*pair) < share]
 
 
 def light(copy):
@@ -416,6 +513,17 @@ def is_flash(copies, times, jump):
                         for copy in lit)):
             return True
     return False
+
+
+def is_echo(copies, jumps, jump):
+    """True if this is the second half of one cut. The first movement after a cut often scores as a jump too."""
+    return jump - 1 in jumps and likeness(copies[jump - 1], copies[jump]) >= ECHO_MATCH
+
+
+def is_light_change(copies, jump):
+    """True if only the light changed, such as a lamp that flickers or goes out. The shot goes on."""
+    before, now = copies[jump - 1], copies[jump]
+    return abs(light(now) - light(before)) >= SAME_SHOT_LIGHT and likeness(before, now) >= SAME_SHOT
 
 
 def black_ending(copies, brightest, times, cuts):
@@ -534,14 +642,17 @@ def find_slabs(copies, times, seconds, across):
     return stretches
 
 
-def glitch_result(copies, times, seconds, across, bar_sides=""):
-    """Judge picture faults: a strip left empty on one side, or a flickering black block.
+def glitch_result(copies, times, seconds, across, bar_sides="", broken=0):
+    """Judge picture faults: a strip left empty on one side, a flickering black block, or damaged pictures.
 
     `across` is how wide the tiny copies are. `bar_sides` names the sides Black bars already reported.
     A completely black picture can't count as either one, so black scenes are not reported twice.
     """
+    damage = [f"about {broken} pictures are damaged, so parts may look blocky or freeze"] if broken >= BROKEN_PARTS else []
     if not copies:
-        return "PASS", "not checked, because the small copies did not match the video", {"stretches": []}
+        return ("WARN" if damage else "PASS",
+                "; ".join([*damage, "the rest was not checked, because the small copies did not match the video"]),
+                {"stretches": [], "broken_parts": broken})
     strips = {}
     for side, opposite in (("top", "bottom"), ("bottom", "top"), ("left", "right"), ("right", "left")):
         if side not in bar_sides:
@@ -552,29 +663,38 @@ def glitch_result(copies, times, seconds, across, bar_sides=""):
     parts = [f"empty dark strip at the {side} at {describe(found)}" for side, found in strips.items()]
     if slabs:
         parts.append(f"black block flickers at {describe(slabs)}")
+    parts += damage
     data = {"stretches": sorted([*slabs, *(pair for found in strips.values() for pair in found)]),
-            "strips": strips, "slabs": slabs}
+            "strips": strips, "slabs": slabs, "broken_parts": broken}
     return ("WARN", "; ".join(parts), data) if parts else (
         "PASS", "no one-sided strip or flickering black block found", data)
 
 
 def scan_sound(ffmpeg, video, stream, seconds, max_silence):
-    """Listen to the whole track once. Return (mean dB, peak dB, LUFS, silent gaps), or None if it is empty."""
+    """Listen to the whole track once. Return what was measured as a dictionary, or None if the track is empty."""
+    # Players cut off anything over 0 dB, so do the same before counting how much sits flat at the top.
     # Padding to the picture's length means a track that starts late or ends early counts as silence.
     # LUFS is how loud people hear it. Phones play a one-channel track on both speakers, so count it twice.
     # ffmpeg 4.4 (Ubuntu 22.04) stops with an error if the sound isn't put back in its usual format after ebur128.
-    filters = ("volumedetect,ebur128=framelog=verbose:dualmono=true,aformat=sample_fmts=fltp,"
+    level = "astats=measure_overall=none:measure_perchannel=RMS_level"
+    filters = ("aformat=sample_fmts=s16,volumedetect,astats=measure_overall=Peak_count:measure_perchannel=none,"
+               "ebur128=framelog=info:dualmono=true,aformat=sample_fmts=fltp,"
                f"aresample=async=1:first_pts=0,apad=whole_dur={seconds:.3f},"
-               f"silencedetect=noise={SILENCE_DB}dB:d={max_silence}")
-    result = run([ffmpeg, "-hide_banner", "-nostats", "-nostdin", *LOCAL_ONLY,
+               f"silencedetect=noise={SILENCE_DB}dB:d={max_silence}"
+               # Then measure left, right, and both added together, as a phone with one speaker plays them.
+               + (f",{level},pan=mono|c0=0.5*c0+0.5*c1,{level}" if stream.get("channels") == 2 else ""))
+    result = run([ffmpeg, "-hide_banner", "-v", "repeat+info", "-nostats", "-nostdin", *LOCAL_ONLY,
                   "-t", f"{seconds:.3f}", "-i", str(video), "-map", f"0:{stream['index']}",
                   "-af", filters, "-f", "null", "-"], seconds=seconds)
-    samples = re.findall(r"n_samples: (\d+)", result.stderr)  # ffmpeg can print an extra 0 while it sets up
-    if result.returncode == 0 and samples and not any(map(int, samples)):
+
+    def values(pattern):
+        return [float(value) for value in re.findall(pattern, result.stderr)]
+
+    samples = values(r"n_samples: (\d+)")  # ffmpeg can print an extra 0 while it sets up
+    if result.returncode == 0 and samples and not any(samples):
         return None  # a track with nothing in it is the same as no track
-    mean = re.findall(r"mean_volume: (\S+) dB", result.stderr)
-    peak = re.findall(r"max_volume: (\S+) dB", result.stderr)
-    loud = re.findall(r"I:\s+(-?[\d.]+) LUFS", result.stderr)
+    mean, peak = values(r"mean_volume: (\S+) dB"), values(r"max_volume: (\S+) dB")
+    loud, flat = values(r"I:\s+(-?[\d.]+) LUFS"), values(r"\] Peak count: ([\d.]+)")
     if result.returncode != 0 or not mean or not peak:
         raise CannotCheck("ffmpeg could not scan the audio track. The file may be damaged.")
     silent = []
@@ -583,8 +703,63 @@ def scan_sound(ffmpeg, video, stream, seconds, max_silence):
             silent.append([float(value), seconds])  # stays open if it lasts to the end
         elif silent:
             silent[-1][1] = float(value)
-    lufs = float(loud[-1]) if loud else NO_LUFS
-    return float(mean[-1]), float(peak[-1]), lufs if lufs > NO_LUFS else None, gaps(silent, seconds)
+    silent = gaps(silent, seconds)
+    lufs = loud[-1] if loud and loud[-1] > NO_LUFS else None
+    meter = [(float(at), float(now)) for at, now in
+             re.findall(r"\bt:\s*([\d.]+)\s.*?\bM:\s*(-?[\d.]+)", result.stderr)]
+    # ffmpeg may print the mono result first, so tell them apart by filter: one has two channels, the other has one.
+    volumes = {}
+    for step, value in re.findall(r"astats_(\d+) @.*?RMS level dB: (\S+)", result.stderr):
+        volumes.setdefault(step, []).append(float(value))
+    sides = [value for group in sorted(volumes.values(), key=len, reverse=True) for value in group]
+    channels = stream.get("channels") or 1
+    return {"mean": mean[-1], "peak": peak[-1], "lufs": lufs, "silent": silent,
+            "clipped": flat[-1] * channels / samples[-1] if flat and samples and samples[-1] else 0,
+            "quiet_parts": outside(gaps(quiet_parts(meter, lufs), seconds), silent, 0.7),
+            "sides": sides if sorted(map(len, volumes.values())) == [1, 2] else None,
+            "rate": int(number(stream.get("sample_rate")) or 0), "broken": broken_parts(result.stderr)}
+
+
+def broken_parts(messages):
+    """Count the pieces ffmpeg could not decode, or only in part. (The second wording is from ffmpeg 6.0 and older.)
+
+    The scans use "repeat", or ffmpeg would shorten the list to "Last message repeated 4 times".
+    """
+    return sum(map(messages.count, ("Error submitting packet to decoder", "Error while decoding stream",
+                                    "corrupt decoded frame")))
+
+
+def quiet_parts(meter, lufs):
+    """Return [start, end] stretches that can be heard but are much quieter than the whole video.
+
+    `meter` is (time, loudness) pairs, and each one looks back over the last METER_SECONDS.
+    Complete silence is left out, because Dead air reports that.
+    """
+    found, start, last = [], None, 0
+    for at, now in [*meter, (0, 0)]:  # the extra loud one closes a quiet ending
+        if lufs is not None and FAINT_LUFS <= now < lufs - QUIET_PART:
+            start, last = max(0, at - METER_SECONDS) if start is None else start, at
+        elif start is not None:
+            if last - start >= QUIET_SECONDS:
+                found.append([start, last])
+            start = None
+    return found
+
+
+def sides_problem(sides):
+    """Return what is wrong between the left and right side, or None. `sides` is left, right and both added, in dB."""
+    if sides is None or max(sides[:2]) < MUTE_DB:
+        return None
+    left, right, both = (max(value, -120) for value in sides)  # silence is measured as minus infinity
+    if abs(left - right) >= SIDE_GAP:
+        weak = "right" if left > right else "left"
+        if min(left, right) < MUTE_DB:
+            return f"the {weak} side is silent, so people with headphones hear it in one ear"
+        return f"the {weak} side is {abs(left - right):.0f} dB quieter than the other"
+    average = 10 * math.log10((10 ** (left / 10) + 10 ** (right / 10)) / 2)
+    if average - both >= MONO_LOSS:
+        return "the left and right sides cancel each other out, so it nearly vanishes on a phone with one speaker"
+    return None
 
 
 def gaps(pairs, seconds):
@@ -602,7 +777,7 @@ def describe(pairs):
 
 def sample_frames(ffmpeg, video, stream, seconds, sample):
     """Return small copies of frames spread evenly across the video, as raw RGB bytes. `sample` is their size."""
-    rate = max(8 / seconds, min(2, 40 / seconds))  # two a second, but never under 8 or over 40
+    rate = BAR_SAMPLES / seconds  # short videos may repeat a picture, which changes nothing
     width, height = sample
     result = run([ffmpeg, "-v", "error", "-nostdin", *LOCAL_ONLY, "-t", f"{seconds:.3f}",
                   "-i", str(video), "-map", f"0:{stream['index']}",
@@ -718,7 +893,7 @@ def pacing_result(cuts, flashes, seconds, max_shot=presets.LIMITS["max_shot"]):
     average = seconds / (len(cuts) + 1)
     shown = round(average, 1)  # judge the number people see, so the label and the result always agree
     detail = (f"about {shown:.1f}s per shot, {len(cuts)} cut{'' if len(cuts) == 1 else 's'} "
-              f"found{', not counting brief flashes' if flashes else ''} (slow above {max_shot:g}s)")
+              f"found{', not counting flashes or changing light' if flashes else ''} (slow above {max_shot:g}s)")
     return ("NOTE" if shown > max_shot else "PASS"), detail, {
         "average_shot_seconds": round(average, 2), "cuts": cuts, "ignored_flashes": flashes}
 
@@ -731,10 +906,20 @@ def sound_results(sound, args):
                  "no audio track" + silent_ok, {"present": False}),
                 ("loudness", "Loudness", "SKIP", "no audio to measure", {}),
                 ("dead_air", "Dead air", "SKIP", "no audio to measure", {})]
-    mean, peak, lufs, silent = sound
-    levels = {"mean_db": mean, "peak_db": peak, "lufs": lufs}
+    mean, peak, lufs, silent = (sound[name] for name in ("mean", "peak", "lufs", "silent"))
+    levels = {"mean_db": mean, "peak_db": peak, "lufs": lufs, "clipped_share": round(sound["clipped"], 6),
+              "quiet_parts": sound["quiet_parts"]}
     text = f"average {mean:.1f} dB, peak {peak:.1f} dB"
-    results = [("audio_track", "Audio track", "PASS", "found", {"present": True})]
+    problem = sides_problem(sound["sides"])
+    track = {"present": True, "broken_parts": sound["broken"], "sides_problem": problem, "sample_rate": sound["rate"]}
+    faults = []
+    if sound["broken"] >= BROKEN_PARTS:
+        faults.append(f"part of the sound is damaged ({sound['broken']} pieces can't be played)")
+    if problem and mean >= MUTE_DB:
+        faults.append(problem)
+    if 0 < sound["rate"] < LOW_RATE:
+        faults.append(f"stored at only {sound['rate']} Hz, so it sounds dull, like a phone call")
+    results = [("audio_track", "Audio track", "WARN" if faults else "PASS", "; ".join(faults) or "found", track)]
     if mean < MUTE_DB:
         return results + [
             ("loudness", "Loudness", "SKIP" if args.allow_silent else "FAIL",
@@ -742,12 +927,15 @@ def sound_results(sound, args):
             ("dead_air", "Dead air", "SKIP", "the whole track is effectively mute", {})]
     if lufs is not None:
         text = f"{lufs:.1f} LUFS, peak {peak:.1f} dB"
-    if peak >= CLIP_DB:
-        results.append(("loudness", "Loudness", "WARN", f"peaks hit 0 dB and may distort, {text}", levels))
+    status = "PASS"
+    if peak >= CLIP_DB and sound["clipped"] >= CLIP_SHARE:
+        status, text = "WARN", f"too loud for the file, so the peaks are cut off and may crackle, {text}"
     elif lufs is not None and lufs < QUIET_LUFS and not args.allow_silent:
-        results.append(("loudness", "Loudness", "WARN", f"very quiet, {text}", levels))
-    else:
-        results.append(("loudness", "Loudness", "PASS", text, levels))
+        status, text = "WARN", f"{'very ' if lufs < VERY_QUIET_LUFS else ''}quiet, {text}"
+    if sound["quiet_parts"] and not args.allow_silent:  # music between two lines looks the same, so it is only a NOTE
+        status = "NOTE" if status == "PASS" else status
+        text += f"; much quieter than the rest at {describe(sound['quiet_parts'])}"
+    results.append(("loudness", "Loudness", status, text, levels))
     detail = f"silent at {describe(silent)}" if silent else f"no silent gap of {args.max_silence:g}s or more"
     results.append(("dead_air", "Dead air", "WARN" if silent else "PASS", detail, {"gaps": silent}))
     return results
@@ -769,20 +957,32 @@ def fix_for(check_id, status, data, size):
         return f"Set your editor's export size to {size[0]}x{size[1]} if you can."
     if check_id == "loudness" and status == "FAIL":
         return "Turn the sound up, or check that the right audio track was exported."
-    if check_id == "loudness" and data["peak_db"] < CLIP_DB:
+    if check_id == "loudness" and (data["peak_db"] < CLIP_DB or data["clipped_share"] < CLIP_SHARE):
         return "Turn the sound up. Around -14 LUFS is a common target. If it is quiet on purpose, leave it."
+    if check_id == "black_scenes" and data["stretches"][0][0] == 0:
+        return "Cut the black off the start, so the first thing people see is the video. Check any other times too."
+    if check_id == "glitches" and data["broken_parts"] >= BROKEN_PARTS:
+        return "Export or download the file again, then watch it to the end."
+    if check_id == "audio_track":
+        if status == "FAIL":
+            return "Add an audio track and export again."
+        steps = [("broken_parts", data["broken_parts"] >= BROKEN_PARTS, "Export or download the file again."),
+                 ("sides", data["sides_problem"], "In your editor, set the voice to mono or centre it, then export again."),
+                 ("rate", 0 < data["sample_rate"] < LOW_RATE, "Export the sound at 44100 or 48000 Hz from the original recording.")]
+        return " ".join(step for _, wrong, step in steps if wrong)
     kind = "vertical" if size[0] < size[1] else "wide" if size[0] > size[1] else "square"
     return {
         "resolution": f"Export at {size[0]}x{size[1]}.",
         "aspect_ratio": f"Export in a {shape_name(size)} {kind} shape with square pixels.",
         "duration": "Trim or extend the video to fit the allowed length.",
         "black_bars": "Zoom or crop the picture until it fills the whole screen.",
-        "audio_track": "Add an audio track and export again.",
-        "loudness": "Lower the volume a little so the peaks stay under 0 dB.",
+        "loudness": "Turn the sound down before you export, so the peaks stay under 0 dB. Turning down the finished "
+                    "video keeps the crackle.",
         "dead_air": "Trim the silent parts or fill them with sound.",
         "black_scenes": "Check that nothing is missing there. If the black is on purpose, leave it.",
         "frozen_picture": "Add a cut, zoom or movement during the still parts.",
-        "glitches": "Watch those times. Zoom the picture to fill any empty strip, and render a flickering part again.",
+        "glitches": "Watch those times. Zoom the picture to fill any empty strip, and render a flickering part again. "
+                    "If the strip is really something dark close to the camera, check that it doesn't block the view.",
         "key_frames": "The file may be cut off. Play it to the end and export it again. Also check for free disk space.",
     }[check_id]
 
@@ -806,15 +1006,29 @@ def find_tools():
     return {name: os.path.abspath(path) for name, path in tools.items()}
 
 
-def check(video, folder, args):
-    """Check one video, save its pictures in `folder`, and return the report as a dictionary."""
-    tools = find_tools()
-    ffmpeg = tools["ffmpeg"]
+def must_exist(video):
+    """Say what is wrong with a mistyped name."""
     video = Path(video)
     if os.path.isdir(video):
         raise CannotCheck(f"'{video.resolve().name}' is a folder. Use --batch to check a folder.")
     if not os.path.isfile(video):  # unlike Path.is_file, this copes with names that are too long
-        raise CannotCheck(f"no file found named '{video.name}'.")
+        raise CannotCheck(f"no file found named '{video.name}'. Check the spelling, or type where it is, such as "
+                          "Downloads/my-video.mp4. In most terminals you can drag the file into the window instead.")
+
+
+def must_open(video):
+    """Make sure this really is a video before anything from an earlier run is replaced."""
+    tools = find_tools()
+    must_exist(video)
+    main_video_stream(probe(tools["ffprobe"], Path(video).resolve()))
+
+
+def check(video, folder, args):
+    """Check one video and save its pictures in `folder`. Return the report as a dictionary, and the shot pictures."""
+    tools = find_tools()
+    ffmpeg = tools["ffmpeg"]
+    video = Path(video)
+    must_exist(video)
     video = video.resolve()
 
     info = probe(tools["ffprobe"], video)
@@ -833,12 +1047,19 @@ def check(video, folder, args):
     scan_seconds = min(video_seconds, args.max_duration)
     if scan_seconds > LONG_VIDEO:
         print(f"Checking {scan_seconds / 60:.0f} minutes of video. This can take a few minutes.", file=sys.stderr)
-    cuts, frozen, last, stops, flashes, black, dark, (copies, times) = scan_picture(
+    cuts, frozen, last, stops, flashes, black, dark, (copies, times), broken = scan_picture(
         ffmpeg, video, stream, scan_seconds, args.max_static, size, args.max_black)
+    if stops is None and scan_seconds == video_seconds and is_cut_short(video):
+        stops = round(last, 2)
     frozen = outside(frozen, dark)
     samples = None if args.bar_check == "off" else sample_frames(ffmpeg, video, stream, scan_seconds, sample)
-    audio = next((s for s in info["streams"] if s.get("codec_type") == "audio"), None)
+    sounds = [s for s in info["streams"] if s.get("codec_type") == "audio"]
+    # Players start with the track marked as the default, which is not always the first one.
+    audio = next((s for s in sounds if s.get("disposition", {}).get("default")), sounds[0] if sounds else None)
     sound = scan_sound(ffmpeg, video, audio, scan_seconds, args.max_silence) if audio else None
+    if sound and stops is not None:  # the silence after a cut-off is part of that problem, and trimming it won't help
+        sound["silent"] = [pair for pair in gaps(sound["silent"], max(stops, last))
+                           if round(pair[1] - pair[0], 2) >= args.max_silence]
     # Holding the last picture is fine, but a cut-off file looks similar, so the file has to prove it.
     held = (scan_seconds == video_seconds and video_seconds - last > HELD_END
             and picture_length(tools["ffprobe"], video, stream) >= video_seconds - HELD_END)
@@ -850,6 +1071,9 @@ def check(video, folder, args):
                                    preset, last if held else None,
                                    before_black=black[0] + late if black else None)
 
+    moments, shot_count, covered = shot_moments(cuts, scan_seconds)
+    shots = save_shots(ffmpeg, video, stream, moments, late, Path(folder), preset)
+
     wanted = size[0] / size[1]
     right_shape = abs(aspect / wanted - 1) <= ASPECT_TOLERANCE
 
@@ -860,6 +1084,9 @@ def check(video, folder, args):
     alone = round(seconds - video_seconds, 2) if audio and stops is None else 0  # sound with no picture
     if length == "PASS" and alone > SOUND_TAIL:
         length = "WARN"
+    long_note = ""
+    if length == "PASS" and preset["long_video"] and seconds > preset["long_video"][0]:
+        length, long_note = "NOTE", f". {preset['long_video'][1]}"
     unless_black = " outside the black scenes" if dark else ""
     bars = bars_result(samples, sample, args.bar_check, args.min_bar / 100)
 
@@ -870,7 +1097,8 @@ def check(video, folder, args):
         ("duration", "Duration", length,
          f"{seconds:.2f}s (allowed {args.min_duration:g}s to {args.max_duration:g}s)"
          + (f", but the file is damaged and its picture stops at {stops:.2f}s" if stops is not None else "")
-         + (f", but the picture stops at {video_seconds:.2f}s and the sound goes on" if alone > SOUND_TAIL else ""),
+         + (f", but the picture stops at {video_seconds:.2f}s and the sound goes on" if alone > SOUND_TAIL else "")
+         + long_note,
          {"seconds": round(seconds, 2), "scanned_seconds": round(scan_seconds, 2),
           "over_limit": video_seconds > args.max_duration, "picture_stops": stops}),
         ("black_bars", "Black bars", *bars),
@@ -883,12 +1111,13 @@ def check(video, folder, args):
          f"nothing moves at {describe(frozen)}" if frozen
          else f"no still stretch of {args.max_static:g}s or more{unless_black}", {"stretches": frozen}),
         ("glitches", "Glitches", *glitch_result(copies, times, scan_seconds, scaled(size, SMALL_SIDE)[0],
-                                                bars[2].get("side", ""))),
+                                                bars[2].get("side", ""), broken)),
         ("key_frames", "Key frames", verdict(not failed),
          "could not save " + ", ".join(failed) if failed
          else f"{len(FRAME_NAMES)} stills and 1 safe-zone sheet saved"
          + (f" (it ends in black from {black[1]:.2f}s, so the end still is from {black[0]:.2f}s)" if black else ""),
-         {"files": saved, "black_from": round(black[1], 2) if black else None}),
+         {"files": saved, "black_from": round(black[1], 2) if black else None,
+          "shot_times": [round(at, 2) for at, _ in shots]}),
     ]
     checks = []
     for check_id, name, status, detail, data in results:
@@ -903,7 +1132,27 @@ def check(video, folder, args):
         "changed_settings": changed_settings(args),
         "result": next((s for s in ("FAIL", "WARN") if s in statuses), "PASS"),
         "checks": checks,
-    }
+        "not_checked": not_checked(preset, len(shots), covered, shot_count, sound,
+                                   scan_seconds if scan_seconds < video_seconds else None),
+    }, shots
+
+
+def not_checked(preset, pictures, covered, shot_count, sound, stopped_at):
+    """List what a person still has to look at or listen to, so a PASS is never read as more than it is."""
+    if not pictures:
+        where = "The pictures could not be saved, so play the video and look"
+    else:
+        every = covered == shot_count
+        which = "the only shot" if shot_count == 1 else f"all {shot_count} shots it found" if every else f"{covered} of the {shot_count} shots it found"
+        where = (f"Look inside the coloured boxes in {SHOTS_NAME} ({pictures} picture{'' if pictures == 1 else 's'}, "
+                 f"from {which}). Text that comes and goes between pictures isn't in it")
+    todo = [f"Whether {preset['name']} covers any text or faces with its own buttons. {where}."]
+    if sound is not None and sound["mean"] >= MUTE_DB:
+        todo.append("Whether the words are clear over the music, and whether the voice sounds natural. "
+                    "Listen to the whole video once.")
+    if stopped_at:
+        todo.append(f"Anything after {stopped_at:.2f}s, because the video is over the length limit.")
+    return todo
 
 
 def changed_settings(args):
@@ -927,6 +1176,9 @@ def print_report(report):
         print(f"[{item['status']}] {item['name']}: {item['detail']}")
         if item["fix"]:
             print(f"       Fix: {item['fix']}")
+    print("Not checked, so please look and listen yourself:")
+    for item in report["not_checked"]:
+        print(f"  - {item}")
     print(f"RESULT: {report['result']}")
 
 
@@ -965,10 +1217,33 @@ def positive(text):
     return value
 
 
+class FriendlyParser(argparse.ArgumentParser):
+    """The normal message for a typing mistake is a wall of options, so keep it short and say what to try."""
+
+    def error(self, message):
+        if message.startswith("unrecognized arguments") and not re.search(r": .*-", message):
+            message += '. If a file name has spaces, put quotes around it, like "my video.mp4"'
+        self.exit(2, f"ERROR: {message}.\nTo see every option, add --help.\n")
+
+
+def announce_replacing(args):
+    """Say so when this run writes to a folder that already holds a report."""
+    top = Path(args.frames_dir)
+    if args.batch:
+        folders = [top / name for name in os.listdir(args.batch)]
+    else:
+        folders = [top / "old", top / "new"] if args.diff else [top]
+    if any((folder / name).is_file() for folder in folders for name in (SHEET_NAME, HTML_NAME)):
+        print(f"Replacing the results of an earlier run in the folder '{Path(args.frames_dir).name}'. "
+              "To keep both next time, add --frames-dir and a new folder name.", file=sys.stderr)
+
+
 def build_parser(platform="shorts"):
     """The app decides the normal limits, and any limit the user types still wins."""
     limits = presets.load()[platform]["limits"]
-    parser = argparse.ArgumentParser(description="Check a video on this computer before you post it.")
+    parser = FriendlyParser(description="Check a video on this computer before you post it.",
+                            usage="%(prog)s VIDEO [options]\n       %(prog)s --batch FOLDER [options]\n"
+                                  "       %(prog)s --diff OLD NEW [options]")
     parser.add_argument("video", nargs="?", help="video file to check (never modified)")
     parser.add_argument("--batch", metavar="FOLDER", help="check every video directly inside this folder")
     parser.add_argument("--diff", nargs=2, metavar=("OLD", "NEW"), help="compare two versions of a video")
@@ -983,8 +1258,8 @@ def build_parser(platform="shorts"):
     parser.add_argument("--max-static", type=positive, default=limits["max_static"], metavar="SEC",
                         help="warn if the picture freezes this long (default: %(default)s)")
     parser.add_argument("--max-black", type=positive, default=limits["max_black"], metavar="SEC",
-                        help="warn if the picture is completely black this long. An ending may be twice as long "
-                             "(default: %(default)s)")
+                        help="warn if the picture is completely black this long. An ending may be twice as long, "
+                             "and an opening only half as long (default: %(default)s)")
     parser.add_argument("--platform", choices=sorted(presets.load()), default="shorts",
                         help="where you will post it. Sets the safe zones, and for some the video shape "
                              "and the limits above (default: %(default)s)")
@@ -1011,17 +1286,19 @@ def save_page(page, text):
 
 
 def run_single(args):
+    must_open(args.video)
+    announce_replacing(args)
     page = html_target(args, args.video)
-    report = check(args.video, args.frames_dir, args)
+    report, shots = check(args.video, args.frames_dir, args)
     if page:
-        save_page(page, single_page(report, args.frames_dir))
+        save_page(page, single_page(report, args.frames_dir, shots))
     return report, print_report, page
 
 
-def single_page(report, folder):
+def single_page(report, folder, shots):
     preset = presets.load()[report["platform"]]
     stills = small_stills(find_tools()["ffmpeg"], folder, preset["size"])
-    return html_report.video_page(report, stills, preset, presets.ZONE_COLORS)
+    return html_report.video_page(report, stills, preset, presets.ZONE_COLORS, shots)
 
 
 def run_batch(args):
@@ -1034,14 +1311,15 @@ def run_batch(args):
         raise CannotCheck(f"the folder '{Path(args.batch).name}' cannot be opened ({error.strerror}).")
     if not videos:
         raise CannotCheck(f"no videos found directly inside '{Path(args.batch).resolve().name}'.")
+    announce_replacing(args)
     page = html_target(args, *videos)
 
     def check_one(video):
         folder = Path(args.frames_dir) / video.name  # its own folder, so pictures never mix
         try:
-            report = check(video, folder, args)
+            report, shots = check(video, folder, args)
             if page:
-                save_page(folder / HTML_NAME, single_page(report, folder))
+                save_page(folder / HTML_NAME, single_page(report, folder, shots))
             return report
         except CannotCheck as problem:  # one bad file must not stop the rest
             return {"result": "ERROR", "error": str(problem)}
@@ -1055,10 +1333,16 @@ def run_batch(args):
 
 
 def run_diff(args):
+    find_tools()
+    try:
+        must_open(args.diff[1])
+    except CannotCheck as problem:
+        raise CannotCheck(f"new video: {problem}")
+    announce_replacing(args)
     reports = []
     for label, video in zip(("old", "new"), args.diff):
         try:
-            reports.append(check(video, Path(args.frames_dir) / label, args))
+            reports.append(check(video, Path(args.frames_dir) / label, args)[0])
         except CannotCheck as problem:
             if label == "new":
                 raise CannotCheck(f"new video: {problem}")
@@ -1088,7 +1372,8 @@ def main():
     parser = build_parser(args.platform)  # read the words again, now that the app's own limits are known
     args = parser.parse_args(words)
     if sum(bool(mode) for mode in (args.video, args.batch, args.diff)) != 1:
-        parser.error("give one video, or --batch FOLDER, or --diff OLD NEW")
+        parser.error("give one video, or --batch FOLDER, or --diff OLD NEW. For example: python3 scripts/check_short.py "
+                     "my-video.mp4 --html. In most terminals you can drag the video into the window to fill in its place")
     if args.diff and (args.html or args.report_html):
         parser.error("the HTML report works with one video or --batch, not with --diff")
     if args.min_duration > args.max_duration:

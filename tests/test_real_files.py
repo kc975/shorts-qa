@@ -125,7 +125,7 @@ class FileNameTests(CheckerCase):
         page = (self.tmp / "shorts-qa-frames" / "shorts-qa-report.html").read_text(encoding="utf-8")
         self.assertIn("&lt;b&gt;", page)
         self.assertNotIn("<b>", page)
-        self.assertEqual(page.count("data:image/jpeg;base64,/9j/"), 5)
+        self.assertEqual(page.count("data:image/jpeg;base64,/9j/"), 5 + 4)  # the stills, and one for each shot
 
     def test_name_the_terminal_cannot_show(self):
         shutil.copy(self.good, self.tmp / self.ODD)
@@ -158,7 +158,7 @@ class FileNameTests(CheckerCase):
             with self.subTest(folder=folder):
                 self.assert_output(self.local("good.mp4", "--frames-dir", folder, "--html"), 0, "RESULT: PASS")
                 page = (self.tmp / folder / "shorts-qa-report.html").read_text(encoding="utf-8")
-                self.assertEqual(page.count("data:image/jpeg;base64,/9j/"), 5)
+                self.assertEqual(page.count("data:image/jpeg;base64,/9j/"), 5 + 4)  # the stills, and one for each shot
 
     def test_empty_pictures_folder_name_means_the_current_folder(self):
         self.assert_output(self.local("good.mp4", "--frames-dir", "", "--html"), 0, "RESULT: PASS")
@@ -266,6 +266,58 @@ class BadFileTests(CheckerCase):
                 self.assert_output(self.check(cut, "--allow-silent", "--max-duration", limit), 1,
                                    "[FAIL] Key frames: could not save", "shorts-qa-5-end.jpg")
 
+    def test_a_few_lost_frames_are_noticed_but_a_trim_is_not(self):
+        # Losing the last 0.3 seconds is too little for the other signs, and ffmpeg reports no damage.
+        whole, cut, trimmed = (self.tmp / f"{name}.mp4" for name in ("all", "lost", "trimmed"))
+        ffmpeg("-i", self.good, "-c", "copy", "-movflags", "+faststart", whole)
+        places = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pos",
+                                 "-of", "csv=p=0", str(whole)], capture_output=True, text=True, check=True).stdout.split()
+        cut.write_bytes(whole.read_bytes()[:int(places[-3].strip(","))])
+        self.assert_output(self.check(cut), 1, "[FAIL] Duration: 8.", "its picture stops at 7.", "The file looks cut off")
+        # Trimming without re-encoding keeps hidden frames in the file. Nothing is missing, so it must stay quiet.
+        ffmpeg("-ss", "1.55", "-i", self.good, "-c", "copy", trimmed)
+        for video in (whole, trimmed):
+            self.assertFalse(check_short.is_cut_short(video), video.name)
+
+    def test_silence_after_a_cut_off_is_not_a_second_problem(self):
+        # Only the missing end is silent in one file. The other one also has a real gap before it.
+        for name, sound, gaps in (("ends", "anull", 0), ("gap", "volume=0:enable='between(t,2,4)'", 1)):
+            with self.subTest(name):
+                whole, cut = self.tmp / f"{name}-whole.mp4", self.tmp / f"{name}-cut.mp4"
+                ffmpeg("-i", self.make(f"{name}.mp4", sound=sound), "-c", "copy", "-movflags", "+faststart", whole)
+                data = whole.read_bytes()
+                cut.write_bytes(data[:len(data) * 3 // 4])
+                found = {c["id"]: c for c in json.loads(self.check(cut, "--json").stdout)["checks"]}
+                self.assertEqual(found["duration"]["status"], "FAIL")
+                self.assertEqual(len(found["dead_air"]["data"]["gaps"]), gaps, found["dead_air"])
+
+    def test_damage_in_the_middle_warns(self):
+        # The length is right and the file ends normally, so only the parts that can't be decoded give it away.
+        whole, broken = self.tmp / "sound.mp4", self.tmp / "middle.mp4"
+        ffmpeg("-i", self.good, "-c", "copy", "-movflags", "+faststart", whole)
+        data = bytearray(whole.read_bytes())
+        start = len(data) // 2
+        data[start:start + len(data) // 10] = b"\xff" * (len(data) // 10)
+        broken.write_bytes(data)
+        found = {c["id"]: c for c in json.loads(self.check(broken, "--json").stdout)["checks"]}
+        for name, words in (("glitches", "pictures are damaged"), ("audio_track", "part of the sound is damaged")):
+            self.assertEqual(found[name]["status"], "WARN", found[name])
+            self.assertIn(words, found[name]["detail"])
+            self.assertIn("Export or download the file again", found[name]["fix"])
+
+    def test_a_little_damage_in_the_middle_warns(self):
+        whole, broken = self.tmp / "little.mp4", self.tmp / "little-broken.mp4"
+        ffmpeg("-i", self.good, "-c", "copy", "-movflags", "+faststart", whole)
+        data = bytearray(whole.read_bytes())
+        for part in (0.4, 0.5, 0.6):  # three small holes, where ffmpeg can still show most of the picture
+            at = int(len(data) * part)
+            data[at:at + 400] = bytes(n * 37 % 251 for n in range(400))
+        broken.write_bytes(data)
+        checks = {c["id"]: c for c in json.loads(self.check(broken, "--json").stdout)["checks"]}
+        damage = checks["glitches"]["data"]["broken_parts"] + checks["audio_track"]["data"]["broken_parts"]
+        self.assertGreaterEqual(damage, 2, checks["glitches"])
+        self.assertIn("WARN", (checks["glitches"]["status"], checks["audio_track"]["status"]))
+
     def test_held_picture_never_replaces_an_earlier_one(self):
         real = check_short.run
 
@@ -317,7 +369,7 @@ class BadFileTests(CheckerCase):
         for limit in ("180", "4"):
             args = check_short.build_parser().parse_args(["x", "--max-duration", limit])
             with mock.patch.object(check_short, "extract_frames", return_value=([], [])) as extract:
-                check_short.check(self.good, self.tmp / "unused", args)
+                check_short.check(self.good, self.tmp, args)
             self.assertIsNone(extract.call_args.args[-1], limit)
 
     def test_cut_off_needs_damage_and_a_missing_end(self):
@@ -328,10 +380,11 @@ class BadFileTests(CheckerCase):
             with mock.patch.object(check_short, "run", return_value=result):
                 return check_short.scan_picture("ffmpeg", "clip.mp4", {"index": 0}, 8, 4)[3]
 
-        self.assertEqual(stops(10, 7, "some damage"), 7)
+        self.assertEqual(stops(10, 7, "[h264 @ 0x1] [error] some damage"), 7)
         self.assertIsNone(stops(10, 7, ""), "no damage was reported")
-        self.assertIsNone(stops(10, 7.9, "some damage"), "nothing is missing")
-        self.assertIsNone(stops(1, 7, "some damage"), "at 1 picture a second, the last one starts at 7s")
+        self.assertIsNone(stops(10, 7, "[swscaler @ 0x1] [warning] deprecated format"), "a warning is not damage")
+        self.assertIsNone(stops(10, 7.9, "[h264 @ 0x1] [error] some damage"), "nothing is missing")
+        self.assertIsNone(stops(1, 7, "[h264 @ 0x1] [error] some damage"), "at 1 picture a second, the last one starts at 7s")
 
     @unittest.skipIf(not hasattr(os, "geteuid") or os.geteuid() == 0, "an administrator can open every folder")
     def test_folder_that_cannot_be_opened(self):
