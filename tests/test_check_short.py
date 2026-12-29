@@ -615,6 +615,75 @@ class BlackSceneTests(CheckerCase):
         self.assertEqual(next(c["status"] for c in report["checks"] if c["id"] == "black_scenes"), "PASS")
 
 
+class FirstFrameTests(CheckerCase):
+    def first_frame(self, video, *flags):
+        run = self.check(video, "--json", "--check-first-frame", *flags)
+        self.assertNotIn("Traceback", run.stdout + run.stderr)
+        report = json.loads(run.stdout)
+        self.assertTrue(report["changed_settings"]["check_first_frame"])
+        frame = next(c for c in report["checks"] if c["id"] == "first_frame")
+        return run, report, frame
+
+    def test_normal_picture_passes(self):
+        run, _, frame = self.first_frame(self.good)
+        self.assert_output(run, 0, "PASS")
+        self.assertEqual(frame["status"], "PASS")
+        self.assertEqual(frame["data"]["first_visible_seconds"], 0)
+
+    def test_black_opening_warns_with_time_and_trim_fix(self):
+        video = self.make("black_start.mp4", video=(
+            f"{CUTS},drawbox=t=fill:color=black:enable='lt(t,0.5)'"))
+        run, report, frame = self.first_frame(video)
+        self.assert_output(run, 0, "WARN")
+        self.assertEqual(report["result"], "WARN")
+        self.assertEqual(frame["status"], "WARN")
+        self.assertAlmostEqual(frame["data"]["first_visible_seconds"], 0.5, delta=0.1)
+        self.assertIn(f"{frame['data']['first_visible_seconds']:.2f}s", frame["detail"])
+        self.assertIn("Trim", frame["fix"])
+
+    def test_one_black_frame_warns_even_with_bar_check_off(self):
+        video = self.make("one_black_frame.mp4", video=(
+            f"{CUTS},drawbox=t=fill:color=black:enable='lt(t,0.05)'"))
+        run, report, frame = self.first_frame(video, "--bar-check", "off")
+        self.assert_output(run, 0, "WARN")
+        checks = {c["id"]: c["status"] for c in report["checks"]}
+        self.assertEqual(checks["black_bars"], "SKIP")
+        self.assertEqual(checks["black_scenes"], "PASS")
+        self.assertEqual(frame["status"], "WARN")
+        self.assertAlmostEqual(frame["data"]["first_visible_seconds"], 0.1, delta=0.05)
+
+    def test_dark_but_visible_picture_passes(self):
+        picture = "color=black:size=108x192:rate=10:duration=8"
+        light = "18+160*exp(-(pow(X-54-30*sin(T),2)+pow(Y-96-40*cos(T),2))/500)"
+        video = self.make("first_dark_lamp.mp4", picture=picture,
+                          video=f"geq=lum='{light}':cb=128:cr=128,scale=1080:1920,setsar=1")
+        _, _, frame = self.first_frame(video)
+        self.assertEqual(frame["status"], "PASS")
+
+    def test_all_black_warns_for_first_frame_not_fails(self):
+        video = self.make("all_black_start.mp4", picture="color=black:size=1080x1920:rate=10:duration=8",
+                          video="null")
+        run, _, frame = self.first_frame(video)
+        self.assert_output(run, 1, "FAIL")  # The existing black-bars check independently fails.
+        self.assertEqual(frame["status"], "WARN")
+        self.assertIsNone(frame["data"]["first_visible_seconds"])
+        self.assertIn("no non-black picture", frame["detail"])
+
+    def test_missing_frame_metadata_never_passes(self):
+        for levels, times in (([], []), ([], [0])):
+            with self.subTest(levels=levels, times=times):
+                status, detail, data = check_short.first_frame_result(levels, times)
+                self.assertEqual(status, "WARN")
+                self.assertIn("could not determine", detail)
+                self.assertIsNone(data["first_visible_seconds"])
+
+    def test_default_reports_do_not_include_the_check(self):
+        report = json.loads(self.check(self.good, "--json").stdout)
+        self.assertNotIn("first_frame", [c["id"] for c in report["checks"]])
+        self.assertNotIn("check_first_frame", report["changed_settings"])
+        self.assertNotIn("First frame:", self.check(self.good).stdout)
+
+
 class BlackEndingTests(CheckerCase):
     def end_light(self):
         """Return the average brightness of the saved end still."""

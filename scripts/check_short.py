@@ -3,7 +3,7 @@
 
 Usage: python3 check_short.py VIDEO [--json] [--frames-dir DIR] [--allow-silent]
            [--min-duration SEC] [--max-duration SEC] [--max-silence SEC] [--max-static SEC] [--max-black SEC]
-           [--bar-check auto|strict|off] [--min-bar PERCENT]
+           [--bar-check auto|strict|off] [--min-bar PERCENT] [--check-first-frame]
            [--platform NAME] [--html] [--report-html FILE.html]
        python3 check_short.py --batch FOLDER [same options]
        python3 check_short.py --diff OLD_VIDEO NEW_VIDEO [same options, except the HTML ones]
@@ -114,7 +114,7 @@ MAX_LISTED = 10         # silent or still stretches to write out before only cou
 LONG_VIDEO = 300        # tell people to wait if there is more than this many seconds to scan
 
 LIMIT_OPTIONS = ("min_duration", "max_duration", "max_silence", "max_static", "max_black", "allow_silent",
-                 "bar_check", "min_bar")
+                 "bar_check", "min_bar", "check_first_frame")
 INSTALL_FFMPEG = {  # keep in step with README.md
     "darwin": "On a Mac with Homebrew: brew install ffmpeg",
     "win32": "On Windows: winget install Gyan.FFmpeg",
@@ -401,7 +401,7 @@ def scan_picture(ffmpeg, video, stream, seconds, max_static, shape=tuple(presets
                  max_black=presets.LIMITS["max_black"]):
     """Watch the whole picture once. Return cut times, frozen stretches, when the last picture
     starts, where a cut-off file stops (or None), flash times, the black ending (or None), black stretches,
-    the tiny grey copies with their times, and how many pictures can't be decoded."""
+    the tiny grey copies with their times, the number of damaged pieces, and the brightest level of each frame."""
     (width, height), tiny = scaled(shape, SAMPLE_SIDE), scaled(shape, SMALL_SIDE)
     filters = (f"{rotation(stream)[1]}setpts=PTS-STARTPTS,scale={width}:{height},format=yuv420p,"
                # It can't see how long the last picture stays up, so ask for shorter ones and measure them below.
@@ -451,7 +451,21 @@ def scan_picture(ffmpeg, video, stream, seconds, max_static, shape=tuple(presets
     black = gaps(black_stretches(brightest, times, seconds, max_black), seconds)
     return ([round(times[cut], 2) for cut in cuts], frozen, at, stops,
             [round(times[flash], 2) for flash in flashes], black_ending(copies, brightest, times, cuts), black, (copies, times),
-            broken_parts(result.stderr))
+            broken_parts(result.stderr), brightest)
+
+
+def first_frame_result(brightest, times):
+    """Check decoded pictures using the same black level as the black-scene scan."""
+    if not times or len(brightest) != len(times) or not all(
+            math.isfinite(level) and math.isfinite(at) for level, at in zip(brightest, times)):
+        return "WARN", "could not determine if the first picture is black", {"first_visible_seconds": None}
+    first_visible = next((at for level, at in zip(brightest, times) if level > BLACK_LEVEL), None)
+    if first_visible is None:
+        return "WARN", "no non-black picture found in the scanned part", {"first_visible_seconds": None}
+    data = {"first_visible_seconds": round(first_visible, 2)}
+    if brightest[0] > BLACK_LEVEL:
+        return "PASS", "the first picture is not black", data
+    return "WARN", f"first picture is black; picture appears at {first_visible:.2f}s", data
 
 
 def black_stretches(brightest, times, seconds, max_black):
@@ -980,6 +994,8 @@ def fix_for(check_id, status, data, size):
                     "video keeps the crackle.",
         "dead_air": "Trim the silent parts or fill them with sound.",
         "black_scenes": "Check that nothing is missing there. If the black is on purpose, leave it.",
+        "first_frame": "Look at the first picture. Trim the black start if it is not on purpose. "
+                       "If no picture appears, check the export.",
         "frozen_picture": "Add a cut, zoom or movement during the still parts.",
         "glitches": "Watch those times. Zoom the picture to fill any empty strip, and render a flickering part again. "
                     "If the strip is really something dark close to the camera, check that it doesn't block the view.",
@@ -1047,7 +1063,7 @@ def check(video, folder, args):
     scan_seconds = min(video_seconds, args.max_duration)
     if scan_seconds > LONG_VIDEO:
         print(f"Checking {scan_seconds / 60:.0f} minutes of video. This can take a few minutes.", file=sys.stderr)
-    cuts, frozen, last, stops, flashes, black, dark, (copies, times), broken = scan_picture(
+    cuts, frozen, last, stops, flashes, black, dark, (copies, times), broken, brightest = scan_picture(
         ffmpeg, video, stream, scan_seconds, args.max_static, size, args.max_black)
     if stops is None and scan_seconds == video_seconds and is_cut_short(video):
         stops = round(last, 2)
@@ -1119,6 +1135,8 @@ def check(video, folder, args):
          {"files": saved, "black_from": round(black[1], 2) if black else None,
           "shot_times": [round(at, 2) for at, _ in shots]}),
     ]
+    if args.check_first_frame:
+        results.append(("first_frame", "First frame", *first_frame_result(brightest, times)))
     checks = []
     for check_id, name, status, detail, data in results:
         checks.append({"id": check_id, "name": name, "status": status, "detail": detail,
@@ -1271,6 +1289,8 @@ def build_parser(platform="shorts"):
     parser.add_argument("--bar-check", choices=("auto", "strict", "off"), default="auto",
                         help="auto: only warn when dark edges might be a dark scene; "
                              "strict: fail those too; off: skip the check (default: %(default)s)")
+    parser.add_argument("--check-first-frame", action="store_true",
+                        help="warn if the first decoded picture is black")
     parser.add_argument("--min-bar", type=positive, default=MIN_BAR * 100, metavar="PERCENT",
                         help="ignore bars thinner than this share of the picture (default: %(default)s)")
     parser.add_argument("--json", action="store_true", help="print the report as JSON")

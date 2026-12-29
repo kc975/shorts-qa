@@ -123,6 +123,7 @@ Wide videos are stacked top to bottom on the sheet. The others sit side by side.
 | `--max-silence SEC` | 0.8* | Warn about silent gaps this long. |
 | `--max-static SEC` | 4* | Warn about frozen stretches this long. |
 | `--max-black SEC` | 1* | Warn about completely black stretches this long. An ending may be twice as long, an opening only half as long. |
+| `--check-first-frame` | off | Warn if the first decoded picture is black; show when a non-black picture appears, if found. |
 | `--bar-check MODE` | `auto` | `strict` fails uncertain dark edges too. `off` skips the check. |
 | `--min-bar PERCENT` | 3 | Ignore bars thinner than this share of the picture. |
 | `--allow-silent` | off | Accept a video with no audio track, or a very quiet or mute one. |
