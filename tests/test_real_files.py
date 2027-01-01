@@ -25,6 +25,70 @@ def ffmpeg(*arguments):
                           capture_output=True, check=True).stdout
 
 
+class FrameRateTests(CheckerCase):
+    """Measure the spacing of decoded pictures, not the advertised rate."""
+
+    @classmethod
+    def timed(cls, name, rate, selection):
+        path = cls.tmp / name
+        # MKV stores millisecond ticks, so even regular 29.97 fps needs rounding.
+        # -vsync vfr also works on the older ffmpeg used by CI.
+        ffmpeg("-f", "lavfi", "-i", f"testsrc2=size=180x320:rate={rate}:duration=6",
+               "-vf", f"select='{selection}'", "-vsync", "vfr",
+               "-c:v", "mpeg4", "-q:v", 5, path)
+        return path
+
+    def timing_check(self, video, *flags):
+        run = self.check(video, "--json", "--check-vfr", "--allow-silent", *flags)
+        self.assertIn(run.returncode, (0, 1), run.stdout + run.stderr)
+        report = json.loads(run.stdout)
+        self.assertTrue(report["changed_settings"]["check_vfr"])
+        return next(c for c in report["checks"] if c["id"] == "frame_rate")
+
+    def test_regular_and_fractional_rates_pass(self):
+        for name, rate in (("integer.mp4", "25"), ("fractional.mkv", "30000/1001")):
+            with self.subTest(rate=rate):
+                result = self.timing_check(self.timed(name, rate, "1"))
+                self.assertEqual(result["status"], "PASS")
+                self.assertGreater(result["data"]["frames"], 100)
+
+    def test_deliberately_uneven_frames_warn(self):
+        clip = self.timed("uneven.mp4", "25", "not(mod(n,3))*between(t,2,4)+not(between(t,2,4))")
+        result = self.timing_check(clip)
+        self.assertEqual(result["status"], "WARN")
+        self.assertTrue(result["data"]["variable"])
+        self.assertIn("constant frame rate", result["fix"])
+
+    def test_timing_beyond_the_length_limit_is_not_scanned(self):
+        clip = self.timed("late-vfr.mp4", "25", "lt(t,4)+gte(t,4)*not(mod(n,3))")
+        result = self.timing_check(clip, "--max-duration", "3")
+        self.assertEqual(result["status"], "PASS")
+        self.assertEqual(result["data"]["scanned_seconds"], 3)
+        self.assertLessEqual(result["data"]["frames"], 75)
+        self.assertEqual(self.timing_check(clip)["status"], "WARN")
+
+    def test_opt_in_text_and_default_reports(self):
+        report = json.loads(self.check(self.good, "--json").stdout)
+        self.assertNotIn("frame_rate", [c["id"] for c in report["checks"]])
+        self.assertNotIn("check_vfr", report["changed_settings"])
+        self.assertNotIn("Frame rate:", self.check(self.good).stdout)
+        self.assert_output(self.check(self.good, "--check-vfr"), 0,
+                           "[PASS] Frame rate:", "check-vfr = on")
+
+    def test_tick_rounding_and_unmeasurable_timing(self):
+        for ticks, status in (
+            ([0, 33, 67, 100, 133, 167], "PASS"),
+            ([10**12, 10**12 + 10, 10**12 + 20], "PASS"),
+            ([0, 40, 80, 160], "WARN"),
+            ([0, 33, 66, 99, 132, 166, 200, 234, 268], "WARN"),
+            ([0, 0, 1], "WARN"),
+            ([0, None, 1], "WARN"),
+            ([0, 1], "WARN"),
+        ):
+            with self.subTest(ticks=ticks):
+                self.assertEqual(check_short.frame_rate_result(ticks, 6)[0], status)
+
+
 class RotationTests(CheckerCase):
     """Phones often store a sideways picture plus a note that says how to turn it."""
 
