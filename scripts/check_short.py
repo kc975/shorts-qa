@@ -140,22 +140,19 @@ def shape_name(size):
     return f"{size[0] // common}:{size[1] // common}"
 
 
-def number(value):
-    """Return a positive finite float, or None."""
+def timestamp(value):
+    """Return a finite float, or None."""
     try:
         result = float(value)
     except (TypeError, ValueError):
         return None
-    return result if math.isfinite(result) and result > 0 else None
+    return result if math.isfinite(result) else None
 
 
-def clock(value):
-    """Turn an 'HH:MM:SS.sss' tag (used by MKV and WebM) into seconds."""
-    try:
-        hours, minutes, seconds = str(value).split(":")
-        return number(int(hours) * 3600 + int(minutes) * 60 + float(seconds))
-    except ValueError:
-        return None
+def number(value):
+    """Return a positive finite float, or None."""
+    result = timestamp(value)
+    return result if result is not None and result > 0 else None
 
 
 def run(command, text=True, folder=None, seconds=0):
@@ -207,14 +204,24 @@ def picture_length(ffprobe, video, stream):
                   "-show_entries", "packet=pts_time,duration_time", "-of", "csv=p=0", "-i", str(video)])
     starts, ends = [], []
     for line in result.stdout.splitlines():
-        try:
-            start, length = (float(value) for value in line.split(",")[:2])
-        except ValueError:  # "N/A" means the file does not say
+        start_text, _, rest = line.partition(",")
+        start = timestamp(start_text)
+        if start is None:
             continue
         starts.append(start)
-        ends.append(start + length)
+        length = number(rest.split(",", 1)[0])
+        if length is not None:
+            ends.append(start + length)
+    if not starts:
+        return 0
+    last = max(starts)
+    end = max(ends, default=last)
+    if end <= last:
+        # Some formats omit packet durations. Use the last interval when it is known.
+        previous = max((at for at in starts if at < last), default=last)
+        end = last + (last - previous)
     # Trimmed videos can hide earlier pictures before time 0. Viewers never see them, so don't count them.
-    return max(ends) - max(0, min(starts)) if ends else 0
+    return end - max(0, min(starts))
 
 
 def main_video_stream(info):
@@ -269,7 +276,7 @@ def displayed_size(stream):
     return width, height, aspect
 
 
-def extract_frames(ffmpeg, video, stream, seconds, folder, preset, held_from, before_black=None):
+def extract_frames(ffmpeg, video, stream, seconds, folder, preset, held_from, before_black=None, late=0):
     """Save five stills plus the safe-zone sheet. Return (saved names, failed names).
 
     `held_from` is when the last picture starts, if the video holds it until the end, or None.
@@ -287,7 +294,7 @@ def extract_frames(ffmpeg, video, stream, seconds, folder, preset, held_from, be
         # Another run may clear the folder at any moment, so build the pictures out of its reach.
         with tempfile.TemporaryDirectory(dir=folder, prefix=".shorts-qa-") as private:
             targets = [Path(private, name) for name in names]
-            save_frames(ffmpeg, video, stream, seconds, targets, preset, held_from, before_black)
+            save_frames(ffmpeg, video, stream, seconds, targets, preset, held_from, before_black, late)
             for target in targets:
                 if was_saved(target):
                     os.replace(target, folder / target.name)
@@ -299,7 +306,7 @@ def extract_frames(ffmpeg, video, stream, seconds, folder, preset, held_from, be
     return saved, failed
 
 
-def save_frames(ffmpeg, video, stream, seconds, targets, preset, held_from, before_black):
+def save_frames(ffmpeg, video, stream, seconds, targets, preset, held_from, before_black, late):
     """Save the five stills and then the sheet to `targets`."""
     *targets, sheet = targets
     # The last picture can sit a little before the reported end, so step back if needed.
@@ -309,12 +316,12 @@ def save_frames(ffmpeg, video, stream, seconds, targets, preset, held_from, befo
         if held_from is not None and options[0] >= held_from:
             options = [*options, max(0, held_from - 0.01)]
         for at in options:
-            save_still(ffmpeg, video, stream, at, target)
+            save_still(ffmpeg, video, stream, late + at, target)
             if was_saved(target):
                 break
     # Only swap a black end still that was really saved. A cut-off file has none, and must still fail.
     if before_black is not None and was_saved(targets[-1]):
-        save_still(ffmpeg, video, stream, max(0, before_black - 0.01), targets[-1])
+        save_still(ffmpeg, video, stream, max(0, late + before_black - 0.01), targets[-1])
     if all(was_saved(target) for target in targets):
         make_sheet(ffmpeg, targets, sheet, preset)
 
@@ -1056,11 +1063,18 @@ def check(video, folder, args):
     width, height, aspect = displayed_size(stream)
     preset = presets.load()[args.platform]
     size, sample = preset["size"], scaled(preset["size"], SAMPLE_SIDE)
-    total = number(info.get("format", {}).get("duration"))
-    video_seconds = (number(stream.get("duration"))
-                     or clock(stream.get("tags", {}).get("DURATION")) or total)
+    container = info.get("format", {})
+    total = number(container.get("duration"))
+    # Picture checks count from the first picture. The audio-tail check uses the file's clock.
+    late = max(0, (timestamp(stream.get("start_time")) or 0) - (timestamp(container.get("start_time")) or 0))
+    video_seconds = number(stream.get("duration"))
+    packet_seconds = None
+    if video_seconds is None:
+        # MKV and WebM tags may describe an end timestamp instead of a duration.
+        packet_seconds = picture_length(tools["ffprobe"], video, stream)
+        video_seconds = number(packet_seconds) or (number(total - late) if total is not None else None)
     seconds = total or video_seconds
-    if not seconds:
+    if not seconds or not video_seconds:
         raise CannotCheck("the video's duration could not be read.")
 
     # A video over the limit already fails, so never scan further than the limit.
@@ -1081,15 +1095,16 @@ def check(video, folder, args):
         sound["silent"] = [pair for pair in gaps(sound["silent"], max(stops, last))
                            if round(pair[1] - pair[0], 2) >= args.max_silence]
     # Holding the last picture is fine, but a cut-off file looks similar, so the file has to prove it.
-    held = (scan_seconds == video_seconds and video_seconds - last > HELD_END
-            and picture_length(tools["ffprobe"], video, stream) >= video_seconds - HELD_END)
+    held = False
+    if scan_seconds == video_seconds and video_seconds - last > HELD_END:
+        if packet_seconds is None:
+            packet_seconds = picture_length(tools["ffprobe"], video, stream)
+        held = packet_seconds >= video_seconds - HELD_END
     if scan_seconds < video_seconds or black and black[1] <= video_seconds * 0.75:
         black = None  # the real ending was not seen, or the black is too long to be just an ending
-    # The scan counts from the first picture, but seeking counts from the start of the file.
-    late = max(0, (number(stream.get("start_time")) or 0) - (number(info.get("format", {}).get("start_time")) or 0))
     saved, failed = extract_frames(ffmpeg, video, stream, video_seconds, Path(folder),
                                    preset, last if held else None,
-                                   before_black=black[0] + late if black else None)
+                                   before_black=black[0] if black else None, late=late)
 
     moments, shot_count, covered = shot_moments(cuts, scan_seconds)
     shots = save_shots(ffmpeg, video, stream, moments, late, Path(folder), preset, last if held else None)

@@ -490,6 +490,25 @@ class BadFileTests(CheckerCase):
         self.assertEqual(duration["status"], "PASS", duration)
         self.assertNotIn("striped part has no picture", report_path.read_text(encoding="utf-8"))
 
+    def test_picture_duration_and_sound_tail_across_containers(self):
+        picture = self.tmp / "tail-picture.mp4"
+        ffmpeg("-f", "lavfi", "-i", "testsrc2=size=720x1280:rate=10:duration=2",
+               "-c:v", "libx264", "-threads", "1", "-preset", "ultrafast", picture)
+        for extension in ("mp4", "mkv", "webm", "flv"):
+            codecs = ("-c:v", "libvpx-vp9", "-deadline", "realtime", "-threads", "1", "-c:a", "libopus") \
+                if extension == "webm" else ("-c:v", "copy", "-c:a", "aac")
+            for seconds, expected in ((3.5, "PASS"), (5.9, "WARN")):
+                with self.subTest(extension=extension, sound_seconds=seconds):
+                    video = self.tmp / f"offset-{seconds}.{extension}"
+                    ffmpeg("-itsoffset", "1.5", "-i", picture, "-f", "lavfi", "-i", f"sine=duration={seconds}",
+                           "-map", "0:v", "-map", "1:a", *codecs, video)
+                    run = self.check(video, "--json")
+                    self.assert_output(run, 0)
+                    checks = {c["id"]: c for c in json.loads(run.stdout)["checks"]}
+                    self.assertEqual(checks["duration"]["status"], expected, checks["duration"])
+                    self.assertAlmostEqual(checks["duration"]["data"]["scanned_seconds"], 2, delta=0.03)
+                    self.assertEqual(checks["key_frames"]["status"], "PASS", checks["key_frames"])
+
     def test_late_start_does_not_count_as_picture_time(self):
         late, cut = self.tmp / "late.mp4", self.tmp / "late_cut.mp4"
         ffmpeg("-i", self.good, "-an", "-c", "copy", "-output_ts_offset", "4", "-movflags", "+faststart", late)
