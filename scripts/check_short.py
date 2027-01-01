@@ -198,12 +198,17 @@ def is_cut_short(video):
     return False
 
 
-def picture_length(ffprobe, video, stream):
+def picture_packets(ffprobe, video, stream):
+    return run([ffprobe, "-v", "error", *LOCAL_ONLY, "-select_streams", str(stream["index"]),
+                "-show_entries", "packet=pts_time,duration_time", "-of", "csv=p=0", "-i", str(video)])
+
+
+def picture_length(ffprobe, video, stream, packets=None):
     """Return how many seconds the stored pictures really cover, counting how long the last one is shown."""
-    result = run([ffprobe, "-v", "error", *LOCAL_ONLY, "-select_streams", str(stream["index"]),
-                  "-show_entries", "packet=pts_time,duration_time", "-of", "csv=p=0", "-i", str(video)])
+    if packets is None:
+        packets = picture_packets(ffprobe, video, stream)
     starts, ends = [], []
-    for line in result.stdout.splitlines():
+    for line in packets.stdout.splitlines():
         start_text, _, rest = line.partition(",")
         start = timestamp(start_text)
         if start is None:
@@ -1069,9 +1074,12 @@ def check(video, folder, args):
     late = max(0, (timestamp(stream.get("start_time")) or 0) - (timestamp(container.get("start_time")) or 0))
     video_seconds = number(stream.get("duration"))
     packet_seconds = None
+    ended_early = False
     if video_seconds is None:
         # MKV and WebM tags may describe an end timestamp instead of a duration.
-        packet_seconds = picture_length(tools["ffprobe"], video, stream)
+        packets = picture_packets(tools["ffprobe"], video, stream)
+        packet_seconds = picture_length(tools["ffprobe"], video, stream, packets)
+        ended_early = "file ended prematurely" in packets.stderr.lower()
         video_seconds = number(packet_seconds) or (number(total - late) if total is not None else None)
     seconds = total or video_seconds
     if not seconds or not video_seconds:
@@ -1083,7 +1091,7 @@ def check(video, folder, args):
         print(f"Checking {scan_seconds / 60:.0f} minutes of video. This can take a few minutes.", file=sys.stderr)
     cuts, frozen, last, stops, flashes, black, dark, (copies, times), broken, brightest = scan_picture(
         ffmpeg, video, stream, scan_seconds, args.max_static, size, args.max_black)
-    if stops is None and scan_seconds == video_seconds and is_cut_short(video):
+    if stops is None and scan_seconds == video_seconds and (ended_early or is_cut_short(video)):
         stops = round(last, 2)
     frozen = outside(frozen, dark)
     samples = None if args.bar_check == "off" else sample_frames(ffmpeg, video, stream, scan_seconds, sample)
