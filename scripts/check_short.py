@@ -1120,6 +1120,10 @@ def check(video, folder, args):
     alone = round(seconds - picture_end, 2) if audio and stops is None else 0  # sound with no picture
     if length == "PASS" and alone > SOUND_TAIL:
         length = "WARN"
+    tail_note = ""
+    if alone > SOUND_TAIL:
+        tail_note = (f", but the sound goes on for {alone:.2f}s after the picture stops" if late else
+                     f", but the picture stops at {video_seconds:.2f}s and the sound goes on")
     long_note = ""
     if length == "PASS" and preset["long_video"] and seconds > preset["long_video"][0]:
         length, long_note = "NOTE", f". {preset['long_video'][1]}"
@@ -1133,7 +1137,7 @@ def check(video, folder, args):
         ("duration", "Duration", length,
          f"{seconds:.2f}s (allowed {args.min_duration:g}s to {args.max_duration:g}s)"
          + (f", but the file is damaged and its picture stops at {stops:.2f}s" if stops is not None else "")
-         + (f", but the picture stops at {picture_end:.2f}s and the sound goes on" if alone > SOUND_TAIL else "")
+         + tail_note
          + long_note,
          {"seconds": round(seconds, 2), "scanned_seconds": round(scan_seconds, 2),
           "over_limit": video_seconds > args.max_duration, "picture_stops": stops, "picture_start": round(late, 2)}),
