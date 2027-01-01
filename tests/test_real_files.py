@@ -507,13 +507,33 @@ class BadFileTests(CheckerCase):
                     duration = checks["duration"]
                     expected_scan = {"mp4": 2, "mkv": 3.5, "webm": 3.5, "flv": seconds}[extension]
                     self.assertAlmostEqual(duration["data"]["scanned_seconds"], expected_scan, delta=0.1)
-                    if extension == "webm":
-                        # FFmpeg 8.0 can report an error for a late-start WebM.
-                        self.assertEqual(duration["data"]["picture_start"], 0)
-                    else:
+                    if extension != "mp4":
+                        self.assertNotIn("picture_start", duration["data"])
+                    # FFmpeg 8.0 can report an error for a late-start WebM.
+                    if extension != "webm":
                         self.assertIn(run.returncode, (0, 1), run.stdout + run.stderr)
                         expected = "WARN" if seconds == 5.9 and extension != "flv" else "PASS"
                         self.assertEqual(duration["status"], expected, duration)
+
+    def test_late_transport_stream_keeps_the_original_still_seek_offsets(self):
+        picture = self.tmp / "transport-picture.mp4"
+        video = self.tmp / "late-picture.ts"
+        ffmpeg("-f", "lavfi", "-i", "testsrc2=size=720x1280:rate=30:duration=3",
+               "-c:v", "libx264", "-threads", "1", "-g", "30", picture)
+        ffmpeg("-itsoffset", "1.5", "-i", picture, "-f", "lavfi", "-i", "sine=duration=4.5",
+               "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", video)
+        args = check_short.build_parser().parse_args([str(video), "--bar-check", "off"])
+
+        # Seeking within a TS depends on the FFmpeg version. Check the offsets before seeking.
+        with mock.patch.object(check_short, "extract_frames", return_value=([], [])) as extract:
+            with mock.patch.object(check_short, "save_shots", return_value=[]) as shots:
+                report, _ = check_short.check(video, self.tmp / "frames", args)
+
+        duration = next(c for c in report["checks"] if c["id"] == "duration")
+        self.assertAlmostEqual(duration["data"]["scanned_seconds"], 3, delta=0.1)
+        self.assertNotIn("picture_start", duration["data"])
+        self.assertEqual(extract.call_args.kwargs["late"], 0)
+        self.assertAlmostEqual(shots.call_args.args[4], 1.5, delta=0.1)
 
     def test_zero_filled_mkv_and_cut_flv_are_still_damaged(self):
         source = self.tmp / "download-source.mp4"

@@ -1070,9 +1070,10 @@ def check(video, folder, args):
     if not seconds:
         raise CannotCheck("the video's duration could not be read.")
 
-    # Only a stated stream length can be added to its start to find the picture's end.
+    # Use the corrected clock and still seeks only for MP4/MOV with a stated picture length.
+    correct_picture_start = stated_length is not None and "mov" in container.get("format_name", "")
     start, file_start = stream.get("start_time"), container.get("start_time")
-    if stated_length is not None:
+    if correct_picture_start:
         late = shot_late = max(0, (timestamp(start) or 0) - (timestamp(file_start) or 0))
     else:
         late = 0
@@ -1100,8 +1101,8 @@ def check(video, folder, args):
             and picture_length(tools["ffprobe"], video, stream) >= video_seconds - HELD_END)
     if scan_seconds < video_seconds or black and black[1] <= video_seconds * 0.75:
         black = None  # the real ending was not seen, or the black is too long to be just an ending
-    # Preserve the original end-still seek when the picture length is a fallback.
-    before_black = black[0] + (shot_late if stated_length is None else 0) if black else None
+    # Other formats use the original end-still seek.
+    before_black = black[0] + (0 if correct_picture_start else shot_late) if black else None
     saved, failed = extract_frames(ffmpeg, video, stream, video_seconds, Path(folder),
                                    preset, last if held else None, before_black=before_black, late=late)
 
@@ -1128,6 +1129,10 @@ def check(video, folder, args):
         length, long_note = "NOTE", f". {preset['long_video'][1]}"
     unless_black = " outside the black scenes" if dark else ""
     bars = bars_result(samples, sample, args.bar_check, args.min_bar / 100)
+    duration_data = {"seconds": round(seconds, 2), "scanned_seconds": round(scan_seconds, 2),
+                     "over_limit": video_seconds > args.max_duration, "picture_stops": stops}
+    if correct_picture_start:
+        duration_data["picture_start"] = round(late, 2)
 
     results = [
         ("resolution", "Resolution", *resolution_result(width, height, right_shape, preset)),
@@ -1137,9 +1142,7 @@ def check(video, folder, args):
          f"{seconds:.2f}s (allowed {args.min_duration:g}s to {args.max_duration:g}s)"
          + (f", but the file is damaged and its picture stops at {stops:.2f}s" if stops is not None else "")
          + tail_note
-         + long_note,
-         {"seconds": round(seconds, 2), "scanned_seconds": round(scan_seconds, 2),
-          "over_limit": video_seconds > args.max_duration, "picture_stops": stops, "picture_start": round(late, 2)}),
+         + long_note, duration_data),
         ("black_bars", "Black bars", *bars),
         *sound_results(sound, args),
         ("cut_pacing", "Cut pacing", *pacing_result(cuts, flashes, scan_seconds, preset["limits"]["max_shot"])),
