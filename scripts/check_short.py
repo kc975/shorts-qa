@@ -155,6 +155,15 @@ def number(value):
     return result if result is not None and result > 0 else None
 
 
+def clock(value):
+    """Turn an 'HH:MM:SS.sss' tag (used by MKV and WebM) into seconds."""
+    try:
+        hours, minutes, seconds = str(value).split(":")
+        return number(int(hours) * 3600 + int(minutes) * 60 + float(seconds))
+    except ValueError:
+        return None
+
+
 def run(command, text=True, folder=None, seconds=0):
     """Run ffmpeg or ffprobe. `seconds` is how much video it has to play through, so long ones get longer."""
     limit = max(TIMEOUT_SECONDS, round(seconds))
@@ -198,35 +207,20 @@ def is_cut_short(video):
     return False
 
 
-def picture_packets(ffprobe, video, stream):
-    return run([ffprobe, "-v", "error", *LOCAL_ONLY, "-select_streams", str(stream["index"]),
-                "-show_entries", "packet=pts_time,duration_time", "-of", "csv=p=0", "-i", str(video)])
-
-
-def picture_length(ffprobe, video, stream, packets=None):
+def picture_length(ffprobe, video, stream):
     """Return how many seconds the stored pictures really cover, counting how long the last one is shown."""
-    if packets is None:
-        packets = picture_packets(ffprobe, video, stream)
+    result = run([ffprobe, "-v", "error", *LOCAL_ONLY, "-select_streams", str(stream["index"]),
+                  "-show_entries", "packet=pts_time,duration_time", "-of", "csv=p=0", "-i", str(video)])
     starts, ends = [], []
-    for line in packets.stdout.splitlines():
-        start_text, _, rest = line.partition(",")
-        start = timestamp(start_text)
-        if start is None:
+    for line in result.stdout.splitlines():
+        try:
+            start, length = (float(value) for value in line.split(",")[:2])
+        except ValueError:  # "N/A" means the file does not say
             continue
         starts.append(start)
-        length = number(rest.split(",", 1)[0])
-        if length is not None:
-            ends.append(start + length)
-    if not starts:
-        return 0
-    last = max(starts)
-    end = max(ends, default=last)
-    if end <= last:
-        # Some formats omit packet durations. Use the last interval when it is known.
-        previous = max((at for at in starts if at < last), default=last)
-        end = last + (last - previous)
+        ends.append(start + length)
     # Trimmed videos can hide earlier pictures before time 0. Viewers never see them, so don't count them.
-    return end - max(0, min(starts))
+    return max(ends) - max(0, min(starts)) if ends else 0
 
 
 def main_video_stream(info):
@@ -1070,20 +1064,19 @@ def check(video, folder, args):
     size, sample = preset["size"], scaled(preset["size"], SAMPLE_SIDE)
     container = info.get("format", {})
     total = number(container.get("duration"))
-    # Picture checks count from the first picture. The audio-tail check uses the file's clock.
-    late = max(0, (timestamp(stream.get("start_time")) or 0) - (timestamp(container.get("start_time")) or 0))
-    video_seconds = number(stream.get("duration"))
-    packet_seconds = None
-    ended_early = False
-    if video_seconds is None:
-        # MKV and WebM tags may describe an end timestamp instead of a duration.
-        packets = picture_packets(tools["ffprobe"], video, stream)
-        packet_seconds = picture_length(tools["ffprobe"], video, stream, packets)
-        ended_early = "file ended prematurely" in packets.stderr.lower()
-        video_seconds = number(packet_seconds) or (number(total - late) if total is not None else None)
+    stated_length = number(stream.get("duration"))
+    video_seconds = stated_length or clock(stream.get("tags", {}).get("DURATION")) or total
     seconds = total or video_seconds
-    if not seconds or not video_seconds:
+    if not seconds:
         raise CannotCheck("the video's duration could not be read.")
+
+    # Only a stated stream length can be added to its start to find the picture's end.
+    start, file_start = stream.get("start_time"), container.get("start_time")
+    if stated_length is not None:
+        late = shot_late = max(0, (timestamp(start) or 0) - (timestamp(file_start) or 0))
+    else:
+        late = 0
+        shot_late = max(0, (number(start) or 0) - (number(file_start) or 0))
 
     # A video over the limit already fails, so never scan further than the limit.
     scan_seconds = min(video_seconds, args.max_duration)
@@ -1091,7 +1084,7 @@ def check(video, folder, args):
         print(f"Checking {scan_seconds / 60:.0f} minutes of video. This can take a few minutes.", file=sys.stderr)
     cuts, frozen, last, stops, flashes, black, dark, (copies, times), broken, brightest = scan_picture(
         ffmpeg, video, stream, scan_seconds, args.max_static, size, args.max_black)
-    if stops is None and scan_seconds == video_seconds and (ended_early or is_cut_short(video)):
+    if stops is None and scan_seconds == video_seconds and is_cut_short(video):
         stops = round(last, 2)
     frozen = outside(frozen, dark)
     samples = None if args.bar_check == "off" else sample_frames(ffmpeg, video, stream, scan_seconds, sample)
@@ -1103,19 +1096,17 @@ def check(video, folder, args):
         sound["silent"] = [pair for pair in gaps(sound["silent"], max(stops, last))
                            if round(pair[1] - pair[0], 2) >= args.max_silence]
     # Holding the last picture is fine, but a cut-off file looks similar, so the file has to prove it.
-    held = False
-    if scan_seconds == video_seconds and video_seconds - last > HELD_END:
-        if packet_seconds is None:
-            packet_seconds = picture_length(tools["ffprobe"], video, stream)
-        held = packet_seconds >= video_seconds - HELD_END
+    held = (scan_seconds == video_seconds and video_seconds - last > HELD_END
+            and picture_length(tools["ffprobe"], video, stream) >= video_seconds - HELD_END)
     if scan_seconds < video_seconds or black and black[1] <= video_seconds * 0.75:
         black = None  # the real ending was not seen, or the black is too long to be just an ending
+    # Preserve the original end-still seek when the picture length is a fallback.
+    before_black = black[0] + (shot_late if stated_length is None else 0) if black else None
     saved, failed = extract_frames(ffmpeg, video, stream, video_seconds, Path(folder),
-                                   preset, last if held else None,
-                                   before_black=black[0] if black else None, late=late)
+                                   preset, last if held else None, before_black=before_black, late=late)
 
     moments, shot_count, covered = shot_moments(cuts, scan_seconds)
-    shots = save_shots(ffmpeg, video, stream, moments, late, Path(folder), preset, last if held else None)
+    shots = save_shots(ffmpeg, video, stream, moments, shot_late, Path(folder), preset, last if held else None)
 
     wanted = size[0] / size[1]
     right_shape = abs(aspect / wanted - 1) <= ASPECT_TOLERANCE

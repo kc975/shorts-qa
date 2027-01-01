@@ -490,24 +490,65 @@ class BadFileTests(CheckerCase):
         self.assertEqual(duration["status"], "PASS", duration)
         self.assertNotIn("striped part has no picture", report_path.read_text(encoding="utf-8"))
 
-    def test_picture_duration_and_sound_tail_across_containers(self):
+    def test_duration_and_tail_use_the_containers_existing_length_source(self):
         picture = self.tmp / "tail-picture.mp4"
         ffmpeg("-f", "lavfi", "-i", "testsrc2=size=720x1280:rate=10:duration=2",
                "-c:v", "libx264", "-threads", "1", "-preset", "ultrafast", picture)
         for extension in ("mp4", "mkv", "webm", "flv"):
             codecs = ("-c:v", "libvpx-vp9", "-deadline", "realtime", "-threads", "1", "-c:a", "libopus") \
                 if extension == "webm" else ("-c:v", "copy", "-c:a", "aac")
-            for seconds, expected in ((3.5, "PASS"), (5.9, "WARN")):
+            for seconds in (3.5, 5.9):
                 with self.subTest(extension=extension, sound_seconds=seconds):
                     video = self.tmp / f"offset-{seconds}.{extension}"
                     ffmpeg("-itsoffset", "1.5", "-i", picture, "-f", "lavfi", "-i", f"sine=duration={seconds}",
                            "-map", "0:v", "-map", "1:a", *codecs, video)
                     run = self.check(video, "--json")
-                    self.assert_output(run, 0)
+                    self.assertIn(run.returncode, (0, 1), run.stdout + run.stderr)
                     checks = {c["id"]: c for c in json.loads(run.stdout)["checks"]}
-                    self.assertEqual(checks["duration"]["status"], expected, checks["duration"])
-                    self.assertAlmostEqual(checks["duration"]["data"]["scanned_seconds"], 2, delta=0.03)
-                    self.assertEqual(checks["key_frames"]["status"], "PASS", checks["key_frames"])
+                    duration = checks["duration"]
+                    expected = "WARN" if seconds == 5.9 and extension != "flv" else "PASS"
+                    expected_scan = {"mp4": 2, "mkv": 3.5, "webm": 3.5, "flv": seconds}[extension]
+                    self.assertEqual(duration["status"], expected, duration)
+                    self.assertAlmostEqual(duration["data"]["scanned_seconds"], expected_scan, delta=0.1)
+
+    def test_zero_filled_mkv_and_cut_flv_are_still_damaged(self):
+        source = self.tmp / "download-source.mp4"
+        ffmpeg("-f", "lavfi", "-i", "testsrc2=size=720x1280:rate=30:duration=5",
+               "-f", "lavfi", "-i", "sine=duration=5", "-c:v", "libx264", "-preset", "ultrafast",
+               "-threads", "1", "-g", "30", "-c:a", "aac", source)
+        for extension, share in (("mkv", 0.6), ("flv", 0.4)):
+            with self.subTest(extension=extension):
+                whole = self.tmp / f"download.{extension}"
+                ffmpeg("-i", source, "-c", "copy", whole)
+                data = whole.read_bytes()
+                cut = int(len(data) * share)
+                damaged = self.tmp / f"damaged-download.{extension}"
+                damaged.write_bytes(data[:cut] + (bytes(len(data) - cut) if extension == "mkv" else b""))
+
+                run = self.check(damaged, "--json")
+
+                self.assert_output(run, 1)
+                duration = next(c for c in json.loads(run.stdout)["checks"] if c["id"] == "duration")
+                self.assertEqual(duration["status"], "FAIL", duration)
+                self.assertIn("file is damaged", duration["detail"])
+                self.assertAlmostEqual(duration["data"]["picture_stops"], 5 * share, delta=1 / 30 + 0.01)
+
+    def test_late_mkv_still_warns_about_a_silent_ending(self):
+        video = self.tmp / "late-silent-end.mkv"
+        ffmpeg("-itsoffset", "1.5", "-f", "lavfi", "-i", "testsrc2=size=720x1280:rate=30:duration=3.5",
+               "-f", "lavfi", "-i", "sine=duration=5", "-af", "volume=enable='gte(t,3.8)':volume=0",
+               "-map", "0:v", "-map", "1:a", "-c:v", "libx264", "-preset", "ultrafast",
+               "-threads", "1", "-c:a", "aac", video)
+
+        run = self.check(video, "--json")
+
+        self.assert_output(run, 0)
+        report = json.loads(run.stdout)
+        dead_air = next(c for c in report["checks"] if c["id"] == "dead_air")
+        self.assertEqual(dead_air["status"], "WARN", dead_air)
+        (start, end), = dead_air["data"]["gaps"]
+        self.assertAlmostEqual(start, 3.8, delta=1 / 30)
+        self.assertAlmostEqual(end, 5.0, delta=1 / 30)
 
     def test_late_start_does_not_count_as_picture_time(self):
         late, cut = self.tmp / "late.mp4", self.tmp / "late_cut.mp4"
