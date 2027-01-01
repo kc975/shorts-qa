@@ -343,6 +343,19 @@ class BadFileTests(CheckerCase):
         self.assertGreaterEqual(damage, 2, checks["glitches"])
         self.assertIn("WARN", (checks["glitches"]["status"], checks["audio_track"]["status"]))
 
+    def test_held_single_picture_has_an_every_shot_sheet(self):
+        video = self.tmp / "single-held-frame.mp4"
+        ffmpeg("-f", "lavfi", "-i", "testsrc2=size=720x1280:rate=1/4", "-frames:v", "1",
+               "-c:v", "mpeg4", video)
+
+        run = self.check(video, "--allow-silent", "--json")
+
+        self.assert_output(run, 0)
+        report = json.loads(run.stdout)
+        key_frames = next(c for c in report["checks"] if c["id"] == "key_frames")
+        self.assertTrue(key_frames["data"]["shot_times"])
+        self.assertTrue((self.tmp / "frames" / check_short.SHOTS_NAME).is_file())
+
     def test_held_picture_never_replaces_an_earlier_one(self):
         real = check_short.run
 

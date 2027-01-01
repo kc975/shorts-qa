@@ -343,7 +343,7 @@ def shot_moments(cuts, seconds):
     return [at for at, _ in moments], len(edges) - 1, len({shot for _, shot in moments})
 
 
-def save_shots(ffmpeg, video, stream, moments, late, folder, preset):
+def save_shots(ffmpeg, video, stream, moments, late, folder, preset, held_from=None):
     """Save one sheet with a picture from each moment, coloured boxes included. Return [(time, small JPEG)]."""
     width, height = scaled(preset["size"], SHEET_SIDE)
     columns = 3 if width > height else 6
@@ -351,9 +351,11 @@ def save_shots(ffmpeg, video, stream, moments, late, folder, preset):
         with tempfile.TemporaryDirectory(dir=folder, prefix=".shorts-qa-") as private:
             def one(item):
                 target = Path(private, f"shot-{item[0]:02d}.jpg")
-                save_still(ffmpeg, video, stream, item[1] + late, target,
-                           f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
-                           f"pad={width}:{height}:-1:-1:gray,setsar=1")
+                resize = (f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
+                          f"pad={width}:{height}:-1:-1:gray,setsar=1")
+                save_still(ffmpeg, video, stream, item[1] + late, target, resize)
+                if not was_saved(target) and held_from is not None and item[1] >= held_from:
+                    save_still(ffmpeg, video, stream, max(0, held_from + late - 0.01), target, resize)
                 return item[1], target
             with ThreadPoolExecutor(3) as pool:
                 taken = [(at, target) for at, target in pool.map(one, enumerate(moments)) if was_saved(target)]
@@ -1092,7 +1094,7 @@ def check(video, folder, args):
                                    before_black=black[0] + late if black else None)
 
     moments, shot_count, covered = shot_moments(cuts, scan_seconds)
-    shots = save_shots(ffmpeg, video, stream, moments, late, Path(folder), preset)
+    shots = save_shots(ffmpeg, video, stream, moments, late, Path(folder), preset, last if held else None)
 
     wanted = size[0] / size[1]
     right_shape = abs(aspect / wanted - 1) <= ASPECT_TOLERANCE
