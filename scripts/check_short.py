@@ -280,8 +280,12 @@ def extract_frames(ffmpeg, video, stream, seconds, folder, preset, held_from, be
     saved, failed = [], []
     try:
         folder.mkdir(parents=True, exist_ok=True)
-        for name in [*names, SHOTS_NAME, HTML_NAME]:  # Old pictures must never be mistaken for new ones.
-            (folder / name).unlink(missing_ok=True)
+        outputs = [folder / name for name in (*names, SHOTS_NAME, HTML_NAME)]
+        if any(output.resolve() == video.resolve() for output in outputs):
+            raise CannotCheck("the frames folder would replace the input video. Choose another --frames-dir.")
+        # Old pictures must never be mistaken for new ones.
+        for output in outputs:
+            output.unlink(missing_ok=True)
         # Another run may clear the folder at any moment, so build the pictures out of its reach.
         with tempfile.TemporaryDirectory(dir=folder, prefix=".shorts-qa-") as private:
             targets = [Path(private, name) for name in names]

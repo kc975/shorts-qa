@@ -113,6 +113,19 @@ class RotationTests(CheckerCase):
 class FileNameTests(CheckerCase):
     ODD = "it's a \"final\" clip 100%d \U0001f3ac \u00e9 #1 & <b>?.mp4"
 
+    def test_output_cleanup_never_deletes_the_input_video(self):
+        folder = self.tmp / "collision"
+        folder.mkdir()
+        video = folder / check_short.HTML_NAME
+        content = self.good.read_bytes()
+        video.write_bytes(content)
+
+        result = self.check(video, "--frames-dir", folder)
+
+        self.assertTrue(video.is_file(), result.stderr)
+        self.assertEqual(video.read_bytes(), content)
+        self.assert_output(result, 2, "would replace the input video")
+
     def local(self, *arguments, env=None):
         """Run the checker from inside the test folder, so names are given without a path."""
         return subprocess.run([sys.executable, str(check_short.__file__), *arguments],
