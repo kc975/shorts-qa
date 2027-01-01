@@ -142,6 +142,54 @@ class FileNameTests(CheckerCase):
                 if report.exists() and report.samefile(video):
                     self.assert_output(result, 2, "would replace the input video")
 
+    def test_missing_output_parent_cannot_hide_an_input_collision(self):
+        folder = self.tmp / "missing-parent"
+        folder.mkdir()
+        for flags in (("--report-html", "a/b/../../shorts-qa-report.html"),
+                      ("--frames-dir", "a/b/../..", "--html")):
+            with self.subTest(flags=flags):
+                video = folder / check_short.HTML_NAME
+                shutil.copyfile(self.good, video)
+                result = subprocess.run([sys.executable, str(check_short.__file__), video.name, *flags],
+                                        cwd=folder, capture_output=True, text=True)
+                self.assert_output(result, 2, "would replace the input video")
+                self.assertEqual(list(folder.iterdir()), [video])
+                self.assertEqual(video.read_bytes(), self.good.read_bytes())
+
+    def test_diff_checks_both_inputs_before_clearing_either_folder(self):
+        folder = self.tmp / "diff-collision"
+        protected = folder / "new" / check_short.SHOTS_NAME
+        protected.parent.mkdir(parents=True)
+        shutil.copyfile(self.good, protected)
+        previous = folder / "old" / check_short.SHEET_NAME
+        previous.parent.mkdir()
+        previous.write_bytes(b"earlier sheet")
+
+        result = self.check("--diff", protected, self.good, "--frames-dir", folder)
+
+        self.assert_output(result, 2, "would replace the input video")
+        self.assertEqual(protected.read_bytes(), self.good.read_bytes())
+        self.assertEqual(previous.read_bytes(), b"earlier sheet")
+
+    def test_batch_checks_all_inputs_before_clearing_summary_or_frames(self):
+        folder = self.tmp / "batch-collision"
+        videos, frames = folder / "videos", folder / "frames"
+        videos.mkdir(parents=True)
+        protected = frames / "b.mp4" / check_short.HTML_NAME
+        protected.parent.mkdir(parents=True)
+        shutil.copyfile(self.good, protected)
+        (videos / "a.mp4").symlink_to(protected)
+        shutil.copyfile(self.good, videos / "b.mp4")
+        summary = folder / "summary.html"
+        summary.write_text("earlier summary", encoding="utf-8")
+
+        result = self.check("--batch", videos, "--frames-dir", frames, "--report-html", summary)
+
+        self.assert_output(result, 2, "would replace the input video")
+        self.assertEqual(protected.read_bytes(), self.good.read_bytes())
+        self.assertEqual(summary.read_text(encoding="utf-8"), "earlier summary")
+        self.assertFalse((frames / "a.mp4").exists())
+
     def local(self, *arguments, env=None):
         """Run the checker from inside the test folder, so names are given without a path."""
         return subprocess.run([sys.executable, str(check_short.__file__), *arguments],

@@ -37,6 +37,7 @@ MIN_SHORT_SIDE = 720     # the right shape, with a short side of at least this, 
 ASPECT_TOLERANCE = 0.01  # 1 percent
 TIMEOUT_SECONDS = 600
 FRAME_NAMES = ("start", "25pct", "50pct", "75pct", "end")
+STILL_NAMES = tuple(f"shorts-qa-{i}-{name}.jpg" for i, name in enumerate(FRAME_NAMES, 1))
 SHEET_NAME = "shorts-qa-contact-sheet.png"
 SHOTS_NAME = "shorts-qa-every-shot.jpg"
 HTML_NAME = "shorts-qa-report.html"
@@ -268,14 +269,6 @@ def displayed_size(stream):
     return width, height, aspect
 
 
-def same_file(output, video):
-    """Check file identity using the filesystem's case and alias rules."""
-    try:
-        return output.samefile(video)
-    except FileNotFoundError:
-        return False
-
-
 def extract_frames(ffmpeg, video, stream, seconds, folder, preset, held_from, before_black=None):
     """Save five stills plus the safe-zone sheet. Return (saved names, failed names).
 
@@ -284,16 +277,13 @@ def extract_frames(ffmpeg, video, stream, seconds, folder, preset, held_from, be
     ffmpeg runs inside `folder` and only sees plain file names, because it can misread a
     folder name such as "100%d", "a:b" or "-out".
     """
-    names = [*(f"shorts-qa-{i}-{name}.jpg" for i, name in enumerate(FRAME_NAMES, 1)), SHEET_NAME]
+    names = (*STILL_NAMES, SHEET_NAME)
     saved, failed = [], []
     try:
         folder.mkdir(parents=True, exist_ok=True)
-        outputs = [folder / name for name in (*names, SHOTS_NAME, HTML_NAME)]
-        if any(same_file(output, video) for output in outputs):
-            raise CannotCheck("the frames folder would replace the input video. Choose another --frames-dir.")
         # Old pictures must never be mistaken for new ones.
-        for output in outputs:
-            output.unlink(missing_ok=True)
+        for name in (*names, SHOTS_NAME, HTML_NAME):
+            (folder / name).unlink(missing_ok=True)
         # Another run may clear the folder at any moment, so build the pictures out of its reach.
         with tempfile.TemporaryDirectory(dir=folder, prefix=".shorts-qa-") as private:
             targets = [Path(private, name) for name in names]
@@ -1215,21 +1205,45 @@ def print_report(report):
     print(f"RESULT: {report['result']}")
 
 
-def html_target(args, *inputs):
-    """Return where the HTML report goes, or None. Clears any old report there."""
+def html_target(args):
+    """Return where the HTML report goes, or None."""
     if not args.html and not args.report_html:
         return None
     target = Path(args.report_html) if args.report_html else Path(args.frames_dir) / HTML_NAME
-    try:
-        if target.suffix.lower() not in (".html", ".htm"):
-            raise CannotCheck("--report-html needs a file name that ends in .html.")
-        if any(same_file(target, Path(video)) for video in inputs):
-            raise CannotCheck("the HTML report would replace the input video. Choose another report path.")
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.unlink(missing_ok=True)  # An old report must never be mistaken for a new one.
-    except OSError as error:
-        raise CannotCheck(f"the HTML report cannot be saved ({error.strerror}).")
+    if target.suffix.lower() not in (".html", ".htm"):
+        raise CannotCheck("--report-html needs a file name that ends in .html.")
     return target
+
+
+def protect_inputs(videos, folders, page=None):
+    """Refuse collisions across the entire run before creating or clearing any output."""
+    def identity(path):
+        try:
+            # Resolve even missing components: mkdir could make missing/../file reach an input.
+            stat = Path(path).resolve().stat()
+        except (FileNotFoundError, NotADirectoryError):
+            return None
+        return stat.st_dev, stat.st_ino
+
+    try:
+        inputs = {identity(video) for video in videos} - {None}
+        if page is not None and identity(page) in inputs:
+            raise CannotCheck("the HTML report would replace the input video. Choose another report path.")
+        for folder in folders:
+            for name in (*STILL_NAMES, SHEET_NAME, SHOTS_NAME, HTML_NAME):
+                if identity(folder / name) in inputs:
+                    raise CannotCheck("the frames folder would replace the input video. Choose another --frames-dir.")
+    except (OSError, RuntimeError):
+        raise CannotCheck("the input and output paths could not be checked.")
+
+
+def clear_page(target):
+    if target is not None:
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.unlink(missing_ok=True)  # An old report must never be mistaken for a new one.
+        except OSError as error:
+            raise CannotCheck(f"the HTML report cannot be saved ({error.strerror}).")
 
 
 def small_stills(ffmpeg, folder, size):
@@ -1324,8 +1338,10 @@ def save_page(page, text):
 
 def run_single(args):
     must_open(args.video)
+    page = html_target(args)
+    protect_inputs([args.video], [Path(args.frames_dir)], page)
     announce_replacing(args)
-    page = html_target(args, args.video)
+    clear_page(page)
     report, shots = check(args.video, args.frames_dir, args)
     if page:
         save_page(page, single_page(report, args.frames_dir, shots))
@@ -1348,11 +1364,14 @@ def run_batch(args):
         raise CannotCheck(f"the folder '{Path(args.batch).name}' cannot be opened ({error.strerror}).")
     if not videos:
         raise CannotCheck(f"no videos found directly inside '{Path(args.batch).resolve().name}'.")
+    page = html_target(args)
+    folders = {video: Path(args.frames_dir) / video.name for video in videos}
+    protect_inputs(videos, folders.values(), page)
     announce_replacing(args)
-    page = html_target(args, *videos)
+    clear_page(page)
 
     def check_one(video):
-        folder = Path(args.frames_dir) / video.name  # its own folder, so pictures never mix
+        folder = folders[video]  # its own folder, so pictures never mix
         try:
             report, shots = check(video, folder, args)
             if page:
@@ -1378,11 +1397,13 @@ def run_diff(args):
         must_open(args.diff[1])
     except CannotCheck as problem:
         raise CannotCheck(f"new video: {problem}")
+    folders = [Path(args.frames_dir) / label for label in ("old", "new")]
+    protect_inputs(args.diff, folders)
     announce_replacing(args)
     reports = []
-    for label, video in zip(("old", "new"), args.diff):
+    for label, video, folder in zip(("old", "new"), args.diff, folders):
         try:
-            reports.append(check(video, Path(args.frames_dir) / label, args)[0])
+            reports.append(check(video, folder, args)[0])
         except CannotCheck as problem:
             if label == "new":
                 raise CannotCheck(f"new video: {problem}")
