@@ -1101,7 +1101,8 @@ def check(video, folder, args):
         return "PASS" if passed else "FAIL"
 
     length = verdict(args.min_duration <= seconds <= args.max_duration and stops is None)
-    alone = round(seconds - video_seconds, 2) if audio and stops is None else 0  # sound with no picture
+    picture_end = late + video_seconds
+    alone = round(seconds - picture_end, 2) if audio and stops is None else 0  # sound with no picture
     if length == "PASS" and alone > SOUND_TAIL:
         length = "WARN"
     long_note = ""
@@ -1117,10 +1118,10 @@ def check(video, folder, args):
         ("duration", "Duration", length,
          f"{seconds:.2f}s (allowed {args.min_duration:g}s to {args.max_duration:g}s)"
          + (f", but the file is damaged and its picture stops at {stops:.2f}s" if stops is not None else "")
-         + (f", but the picture stops at {video_seconds:.2f}s and the sound goes on" if alone > SOUND_TAIL else "")
+         + (f", but the picture stops at {picture_end:.2f}s and the sound goes on" if alone > SOUND_TAIL else "")
          + long_note,
          {"seconds": round(seconds, 2), "scanned_seconds": round(scan_seconds, 2),
-          "over_limit": video_seconds > args.max_duration, "picture_stops": stops}),
+          "over_limit": video_seconds > args.max_duration, "picture_stops": stops, "picture_start": round(late, 2)}),
         ("black_bars", "Black bars", *bars),
         *sound_results(sound, args),
         ("cut_pacing", "Cut pacing", *pacing_result(cuts, flashes, scan_seconds, preset["limits"]["max_shot"])),

@@ -370,6 +370,19 @@ class BadFileTests(CheckerCase):
         cut.write_bytes(trimmed.read_bytes()[:int(trimmed.stat().st_size * 0.7)])
         self.assert_output(self.check(cut, "--allow-silent"), 1, "shorts-qa-5-end.jpg", "RESULT: FAIL")
 
+    def test_delayed_picture_ending_with_sound_does_not_report_an_audio_tail(self):
+        video = self.tmp / "delayed-picture.mp4"
+        report_path = self.tmp / "delayed-picture.html"
+        ffmpeg("-itsoffset", "1.5", "-i", self.good, "-f", "lavfi", "-i", "sine=duration=9.5",
+               "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", video)
+
+        run = self.check(video, "--json", "--report-html", report_path)
+
+        self.assert_output(run, 0)
+        duration = next(c for c in json.loads(run.stdout)["checks"] if c["id"] == "duration")
+        self.assertEqual(duration["status"], "PASS", duration)
+        self.assertNotIn("striped part has no picture", report_path.read_text(encoding="utf-8"))
+
     def test_late_start_does_not_count_as_picture_time(self):
         late, cut = self.tmp / "late.mp4", self.tmp / "late_cut.mp4"
         ffmpeg("-i", self.good, "-an", "-c", "copy", "-output_ts_offset", "4", "-movflags", "+faststart", late)

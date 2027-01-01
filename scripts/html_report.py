@@ -77,25 +77,31 @@ def timeline(report):
     data = {item["id"]: item["data"] for item in report["checks"]}
     status = {item["id"]: item["status"] for item in report["checks"]}
     scanned = data["duration"]["scanned_seconds"]
-    total = max(data["duration"]["seconds"], scanned)
+    start = data["duration"].get("picture_start", 0)
+    scan_end = start + scanned
+    total = max(data["duration"]["seconds"], scan_end)
     rest = why = ""
-    if round(total - scanned, 2) > 0.1:  # sound often runs a tiny bit longer than the picture
-        rest = block("unscanned", scanned, total, total, "not checked")
+    if round(total - scan_end, 2) > 0.1:  # sound often runs a tiny bit longer than the picture
+        rest = block("unscanned", scan_end, total, total, "not checked")
         why = (" The striped part was past the length limit, so it was not scanned." if data["duration"]["over_limit"]
                else " The striped part has no picture, so it was not checked.")
     edges = [0, *data["cut_pacing"]["cuts"], scanned]
-    shots = "".join(block("shot", a, b, total, f"shot, {a:.2f}s to {b:.2f}s") for a, b in zip(edges, edges[1:]))
+    shots = "".join(block("shot", a + start, b + start, total, f"shot, {a + start:.2f}s to {b + start:.2f}s")
+                    for a, b in zip(edges, edges[1:]))
 
     def row(name, kind, pairs, check_id):
         if status[check_id] == "SKIP":
             return f'<div class="track"><div>{name}</div><div class="soft">not measured</div></div>'
-        marks = "".join(block(kind, a, b, total, f"{a:.2f}s to {b:.2f}s") for a, b in pairs)
+        offset = 0 if kind == "silent" else start
+        marks = "".join(block(kind, a + offset, b + offset, total, f"{a + offset:.2f}s to {b + offset:.2f}s")
+                        for a, b in pairs)
         return f'<div class="track"><div>{name}</div><div class="bar">{marks}{rest}</div></div>'
 
     notes = []
     for label, pairs in (("Silent", data["dead_air"].get("gaps", [])), ("Frozen", data["frozen_picture"]["stretches"]),
                          ("Black", data["black_scenes"]["stretches"]), ("Glitch", data["glitches"]["stretches"])):
-        notes += [f"<li>{label}: {a:.2f}s to {b:.2f}s</li>" for a, b in pairs[:MAX_NOTES]]
+        offset = 0 if label == "Silent" else start
+        notes += [f"<li>{label}: {a + offset:.2f}s to {b + offset:.2f}s</li>" for a, b in pairs[:MAX_NOTES]]
         if len(pairs) > MAX_NOTES:
             notes.append(f"<li>{label}: {len(pairs) - MAX_NOTES} more, marked on the timeline</li>")
     return ("<h2>Timeline</h2>"
