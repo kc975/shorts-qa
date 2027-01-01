@@ -241,6 +241,24 @@ class FileNameTests(CheckerCase):
         self.assertEqual(len(links), 1)
         self.assertTrue((page.parent / unquote(links[0])).is_file(), links[0])
 
+    def test_custom_batch_links_resolve_from_a_symlinked_report_folder(self):
+        folder = self.tmp / "linked videos"
+        folder.mkdir()
+        shutil.copyfile(self.good, folder / "clip.mp4")
+        real_folder = self.tmp / "nested" / "pages"
+        real_folder.mkdir(parents=True)
+        alias = self.tmp / "alias"
+        alias.symlink_to(real_folder, target_is_directory=True)
+
+        result = self.local("--batch", folder.name, "--frames-dir", "linked frames",
+                            "--report-html", "alias/report.html")
+
+        self.assert_output(result, 0)
+        page = alias / "report.html"
+        link, = re.findall('href="([^"]+)"', page.read_text(encoding="utf-8"))
+        # The browser collapses ".." in the address before following the symlink.
+        self.assertTrue(Path(os.path.normpath(page.parent / unquote(link))).is_file(), link)
+
     def test_awkward_pictures_folders(self):
         # ffmpeg can read these as a web address, numbered pictures or an option.
         for folder in ("day:1/out", "100%d done", "50%03d", "./-out"):

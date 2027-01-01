@@ -1384,7 +1384,7 @@ def run_batch(args):
     report.update(platform=args.platform, changed_settings=changed_settings(args))
     if page:
         try:
-            link_folder = Path(os.path.relpath(Path(args.frames_dir).resolve(), page.parent.resolve())).as_posix()
+            link_folder = Path(os.path.relpath(args.frames_dir or ".", page.parent)).as_posix()
         except ValueError:  # Windows cannot make a relative path across drives.
             link_folder = None
         save_page(page, html_report.batch_page(report, HTML_NAME, link_folder))
