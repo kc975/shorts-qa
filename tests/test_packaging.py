@@ -33,7 +33,7 @@ class PackagingTests(unittest.TestCase):
     def test_version_matches_the_skill(self):
         version = re.search(r'^version = "(.+?)"', PROJECT, re.M).group(1)
         skill = re.search(r'^  version: "(.+)"$', (ROOT / "SKILL.md").read_text(encoding="utf-8"), re.M).group(1)
-        self.assertEqual(version, f"{skill}.0")
+        self.assertEqual(version, skill)
         run = subprocess.run([sys.executable, str(ROOT / "scripts" / "check_short.py"), "--version"],
                              capture_output=True, text=True)
         self.assertEqual((run.returncode, run.stdout.strip()), (0, f"shorts-qa {version}"))
