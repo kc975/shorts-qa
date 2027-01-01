@@ -32,11 +32,12 @@ else:  # run straight from the scripts folder
     import html_report
     import presets
 
-VERSION = "1.3.0"  # keep in step with SKILL.md and pyproject.toml
+VERSION = "1.3.1"  # keep in step with SKILL.md and pyproject.toml
 MIN_SHORT_SIDE = 720     # the right shape, with a short side of at least this, only gets a WARN for its size
 ASPECT_TOLERANCE = 0.01  # 1 percent
 TIMEOUT_SECONDS = 600
 FRAME_NAMES = ("start", "25pct", "50pct", "75pct", "end")
+STILL_NAMES = tuple(f"shorts-qa-{i}-{name}.jpg" for i, name in enumerate(FRAME_NAMES, 1))
 SHEET_NAME = "shorts-qa-contact-sheet.png"
 SHOTS_NAME = "shorts-qa-every-shot.jpg"
 HTML_NAME = "shorts-qa-report.html"
@@ -139,13 +140,19 @@ def shape_name(size):
     return f"{size[0] // common}:{size[1] // common}"
 
 
-def number(value):
-    """Return a positive finite float, or None."""
+def timestamp(value):
+    """Return a finite float, or None."""
     try:
         result = float(value)
     except (TypeError, ValueError):
         return None
-    return result if math.isfinite(result) and result > 0 else None
+    return result if math.isfinite(result) else None
+
+
+def number(value):
+    """Return a positive finite float, or None."""
+    result = timestamp(value)
+    return result if result is not None and result > 0 else None
 
 
 def clock(value):
@@ -268,7 +275,7 @@ def displayed_size(stream):
     return width, height, aspect
 
 
-def extract_frames(ffmpeg, video, stream, seconds, folder, preset, held_from, before_black=None):
+def extract_frames(ffmpeg, video, stream, seconds, folder, preset, held_from, before_black=None, late=0):
     """Save five stills plus the safe-zone sheet. Return (saved names, failed names).
 
     `held_from` is when the last picture starts, if the video holds it until the end, or None.
@@ -276,16 +283,17 @@ def extract_frames(ffmpeg, video, stream, seconds, folder, preset, held_from, be
     ffmpeg runs inside `folder` and only sees plain file names, because it can misread a
     folder name such as "100%d", "a:b" or "-out".
     """
-    names = [*(f"shorts-qa-{i}-{name}.jpg" for i, name in enumerate(FRAME_NAMES, 1)), SHEET_NAME]
+    names = (*STILL_NAMES, SHEET_NAME)
     saved, failed = [], []
     try:
         folder.mkdir(parents=True, exist_ok=True)
-        for name in [*names, SHOTS_NAME, HTML_NAME]:  # Old pictures must never be mistaken for new ones.
+        # Old pictures must never be mistaken for new ones.
+        for name in (*names, SHOTS_NAME, HTML_NAME):
             (folder / name).unlink(missing_ok=True)
         # Another run may clear the folder at any moment, so build the pictures out of its reach.
         with tempfile.TemporaryDirectory(dir=folder, prefix=".shorts-qa-") as private:
             targets = [Path(private, name) for name in names]
-            save_frames(ffmpeg, video, stream, seconds, targets, preset, held_from, before_black)
+            save_frames(ffmpeg, video, stream, seconds, targets, preset, held_from, before_black, late)
             for target in targets:
                 if was_saved(target):
                     os.replace(target, folder / target.name)
@@ -297,7 +305,7 @@ def extract_frames(ffmpeg, video, stream, seconds, folder, preset, held_from, be
     return saved, failed
 
 
-def save_frames(ffmpeg, video, stream, seconds, targets, preset, held_from, before_black):
+def save_frames(ffmpeg, video, stream, seconds, targets, preset, held_from, before_black, late):
     """Save the five stills and then the sheet to `targets`."""
     *targets, sheet = targets
     # The last picture can sit a little before the reported end, so step back if needed.
@@ -307,12 +315,12 @@ def save_frames(ffmpeg, video, stream, seconds, targets, preset, held_from, befo
         if held_from is not None and options[0] >= held_from:
             options = [*options, max(0, held_from - 0.01)]
         for at in options:
-            save_still(ffmpeg, video, stream, at, target)
+            save_still(ffmpeg, video, stream, late + at, target)
             if was_saved(target):
                 break
     # Only swap a black end still that was really saved. A cut-off file has none, and must still fail.
     if before_black is not None and was_saved(targets[-1]):
-        save_still(ffmpeg, video, stream, max(0, before_black - 0.01), targets[-1])
+        save_still(ffmpeg, video, stream, max(0, late + before_black - 0.01), targets[-1])
     if all(was_saved(target) for target in targets):
         make_sheet(ffmpeg, targets, sheet, preset)
 
@@ -339,7 +347,7 @@ def shot_moments(cuts, seconds):
     return [at for at, _ in moments], len(edges) - 1, len({shot for _, shot in moments})
 
 
-def save_shots(ffmpeg, video, stream, moments, late, folder, preset):
+def save_shots(ffmpeg, video, stream, moments, late, folder, preset, held_from=None):
     """Save one sheet with a picture from each moment, coloured boxes included. Return [(time, small JPEG)]."""
     width, height = scaled(preset["size"], SHEET_SIDE)
     columns = 3 if width > height else 6
@@ -347,9 +355,11 @@ def save_shots(ffmpeg, video, stream, moments, late, folder, preset):
         with tempfile.TemporaryDirectory(dir=folder, prefix=".shorts-qa-") as private:
             def one(item):
                 target = Path(private, f"shot-{item[0]:02d}.jpg")
-                save_still(ffmpeg, video, stream, item[1] + late, target,
-                           f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
-                           f"pad={width}:{height}:-1:-1:gray,setsar=1")
+                resize = (f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
+                          f"pad={width}:{height}:-1:-1:gray,setsar=1")
+                save_still(ffmpeg, video, stream, item[1] + late, target, resize)
+                if not was_saved(target) and held_from is not None and item[1] >= held_from:
+                    save_still(ffmpeg, video, stream, max(0, held_from + late - 0.01), target, resize)
                 return item[1], target
             with ThreadPoolExecutor(3) as pool:
                 taken = [(at, target) for at, target in pool.map(one, enumerate(moments)) if was_saved(target)]
@@ -1052,12 +1062,22 @@ def check(video, folder, args):
     width, height, aspect = displayed_size(stream)
     preset = presets.load()[args.platform]
     size, sample = preset["size"], scaled(preset["size"], SAMPLE_SIDE)
-    total = number(info.get("format", {}).get("duration"))
-    video_seconds = (number(stream.get("duration"))
-                     or clock(stream.get("tags", {}).get("DURATION")) or total)
+    container = info.get("format", {})
+    total = number(container.get("duration"))
+    stated_length = number(stream.get("duration"))
+    video_seconds = stated_length or clock(stream.get("tags", {}).get("DURATION")) or total
     seconds = total or video_seconds
     if not seconds:
         raise CannotCheck("the video's duration could not be read.")
+
+    # Use the corrected clock and still seeks only for MP4/MOV with a stated picture length.
+    correct_picture_start = stated_length is not None and "mov" in container.get("format_name", "")
+    start, file_start = stream.get("start_time"), container.get("start_time")
+    if correct_picture_start:
+        late = shot_late = max(0, (timestamp(start) or 0) - (timestamp(file_start) or 0))
+    else:
+        late = 0
+        shot_late = max(0, (number(start) or 0) - (number(file_start) or 0))
 
     # A video over the limit already fails, so never scan further than the limit.
     scan_seconds = min(video_seconds, args.max_duration)
@@ -1081,14 +1101,13 @@ def check(video, folder, args):
             and picture_length(tools["ffprobe"], video, stream) >= video_seconds - HELD_END)
     if scan_seconds < video_seconds or black and black[1] <= video_seconds * 0.75:
         black = None  # the real ending was not seen, or the black is too long to be just an ending
-    # The scan counts from the first picture, but seeking counts from the start of the file.
-    late = max(0, (number(stream.get("start_time")) or 0) - (number(info.get("format", {}).get("start_time")) or 0))
+    # Other formats use the original end-still seek.
+    before_black = black[0] + (0 if correct_picture_start else shot_late) if black else None
     saved, failed = extract_frames(ffmpeg, video, stream, video_seconds, Path(folder),
-                                   preset, last if held else None,
-                                   before_black=black[0] + late if black else None)
+                                   preset, last if held else None, before_black=before_black, late=late)
 
     moments, shot_count, covered = shot_moments(cuts, scan_seconds)
-    shots = save_shots(ffmpeg, video, stream, moments, late, Path(folder), preset)
+    shots = save_shots(ffmpeg, video, stream, moments, shot_late, Path(folder), preset, last if held else None)
 
     wanted = size[0] / size[1]
     right_shape = abs(aspect / wanted - 1) <= ASPECT_TOLERANCE
@@ -1097,14 +1116,23 @@ def check(video, folder, args):
         return "PASS" if passed else "FAIL"
 
     length = verdict(args.min_duration <= seconds <= args.max_duration and stops is None)
-    alone = round(seconds - video_seconds, 2) if audio and stops is None else 0  # sound with no picture
+    picture_end = late + video_seconds
+    alone = round(seconds - picture_end, 2) if audio and stops is None else 0  # sound with no picture
     if length == "PASS" and alone > SOUND_TAIL:
         length = "WARN"
+    tail_note = ""
+    if alone > SOUND_TAIL:
+        tail_note = (f", but the sound goes on for {alone:.2f}s after the picture stops" if late else
+                     f", but the picture stops at {video_seconds:.2f}s and the sound goes on")
     long_note = ""
     if length == "PASS" and preset["long_video"] and seconds > preset["long_video"][0]:
         length, long_note = "NOTE", f". {preset['long_video'][1]}"
     unless_black = " outside the black scenes" if dark else ""
     bars = bars_result(samples, sample, args.bar_check, args.min_bar / 100)
+    duration_data = {"seconds": round(seconds, 2), "scanned_seconds": round(scan_seconds, 2),
+                     "over_limit": video_seconds > args.max_duration, "picture_stops": stops}
+    if correct_picture_start:
+        duration_data["picture_start"] = round(late, 2)
 
     results = [
         ("resolution", "Resolution", *resolution_result(width, height, right_shape, preset)),
@@ -1113,10 +1141,8 @@ def check(video, folder, args):
         ("duration", "Duration", length,
          f"{seconds:.2f}s (allowed {args.min_duration:g}s to {args.max_duration:g}s)"
          + (f", but the file is damaged and its picture stops at {stops:.2f}s" if stops is not None else "")
-         + (f", but the picture stops at {video_seconds:.2f}s and the sound goes on" if alone > SOUND_TAIL else "")
-         + long_note,
-         {"seconds": round(seconds, 2), "scanned_seconds": round(scan_seconds, 2),
-          "over_limit": video_seconds > args.max_duration, "picture_stops": stops}),
+         + tail_note
+         + long_note, duration_data),
         ("black_bars", "Black bars", *bars),
         *sound_results(sound, args),
         ("cut_pacing", "Cut pacing", *pacing_result(cuts, flashes, scan_seconds, preset["limits"]["max_shot"])),
@@ -1200,19 +1226,45 @@ def print_report(report):
     print(f"RESULT: {report['result']}")
 
 
-def html_target(args, *inputs):
-    """Return where the HTML report goes, or None. Clears any old report there."""
+def html_target(args):
+    """Return where the HTML report goes, or None."""
     if not args.html and not args.report_html:
         return None
     target = Path(args.report_html) if args.report_html else Path(args.frames_dir) / HTML_NAME
-    try:
-        if target.suffix.lower() not in (".html", ".htm") or target.resolve() in [Path(i).resolve() for i in inputs]:
-            raise CannotCheck("--report-html needs a file name that ends in .html.")
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.unlink(missing_ok=True)  # An old report must never be mistaken for a new one.
-    except OSError as error:
-        raise CannotCheck(f"the HTML report cannot be saved ({error.strerror}).")
+    if target.suffix.lower() not in (".html", ".htm"):
+        raise CannotCheck("--report-html needs a file name that ends in .html.")
     return target
+
+
+def protect_inputs(videos, folders, page=None):
+    """Refuse collisions across the entire run before creating or clearing any output."""
+    def identity(path):
+        try:
+            # Resolve even missing components: mkdir could make missing/../file reach an input.
+            stat = Path(path).resolve().stat()
+        except (FileNotFoundError, NotADirectoryError):
+            return None
+        return stat.st_dev, stat.st_ino
+
+    try:
+        inputs = {identity(video) for video in videos} - {None}
+        if page is not None and identity(page) in inputs:
+            raise CannotCheck("the HTML report would replace the input video. Choose another report path.")
+        for folder in folders:
+            for name in (*STILL_NAMES, SHEET_NAME, SHOTS_NAME, HTML_NAME):
+                if identity(folder / name) in inputs:
+                    raise CannotCheck("the frames folder would replace the input video. Choose another --frames-dir.")
+    except (OSError, RuntimeError):
+        raise CannotCheck("the input and output paths could not be checked.")
+
+
+def clear_page(target):
+    if target is not None:
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.unlink(missing_ok=True)  # An old report must never be mistaken for a new one.
+        except OSError as error:
+            raise CannotCheck(f"the HTML report cannot be saved ({error.strerror}).")
 
 
 def small_stills(ffmpeg, folder, size):
@@ -1307,8 +1359,10 @@ def save_page(page, text):
 
 def run_single(args):
     must_open(args.video)
+    page = html_target(args)
+    protect_inputs([args.video], [Path(args.frames_dir)], page)
     announce_replacing(args)
-    page = html_target(args, args.video)
+    clear_page(page)
     report, shots = check(args.video, args.frames_dir, args)
     if page:
         save_page(page, single_page(report, args.frames_dir, shots))
@@ -1331,11 +1385,14 @@ def run_batch(args):
         raise CannotCheck(f"the folder '{Path(args.batch).name}' cannot be opened ({error.strerror}).")
     if not videos:
         raise CannotCheck(f"no videos found directly inside '{Path(args.batch).resolve().name}'.")
+    page = html_target(args)
+    folders = {video: Path(args.frames_dir) / video.name for video in videos}
+    protect_inputs(videos, folders.values(), page)
     announce_replacing(args)
-    page = html_target(args, *videos)
+    clear_page(page)
 
     def check_one(video):
-        folder = Path(args.frames_dir) / video.name  # its own folder, so pictures never mix
+        folder = folders[video]  # its own folder, so pictures never mix
         try:
             report, shots = check(video, folder, args)
             if page:
@@ -1347,8 +1404,11 @@ def run_batch(args):
     report = compare.batch(videos, check_one)
     report.update(platform=args.platform, changed_settings=changed_settings(args))
     if page:
-        # Links only work when the page sits next to the folders it points to.
-        save_page(page, html_report.batch_page(report, HTML_NAME if not args.report_html else None))
+        try:
+            link_folder = Path(os.path.relpath(args.frames_dir or ".", page.parent)).as_posix()
+        except ValueError:  # Windows cannot make a relative path across drives.
+            link_folder = None
+        save_page(page, html_report.batch_page(report, HTML_NAME, link_folder))
     return report, compare.print_batch, page
 
 
@@ -1358,11 +1418,13 @@ def run_diff(args):
         must_open(args.diff[1])
     except CannotCheck as problem:
         raise CannotCheck(f"new video: {problem}")
+    folders = [Path(args.frames_dir) / label for label in ("old", "new")]
+    protect_inputs(args.diff, folders)
     announce_replacing(args)
     reports = []
-    for label, video in zip(("old", "new"), args.diff):
+    for label, video, folder in zip(("old", "new"), args.diff, folders):
         try:
-            reports.append(check(video, Path(args.frames_dir) / label, args)[0])
+            reports.append(check(video, folder, args)[0])
         except CannotCheck as problem:
             if label == "new":
                 raise CannotCheck(f"new video: {problem}")

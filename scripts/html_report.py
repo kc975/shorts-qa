@@ -2,6 +2,7 @@
 import base64
 import os
 from html import escape
+from posixpath import join
 from urllib.parse import quote
 
 STYLE = """
@@ -79,9 +80,12 @@ def timeline(report):
     scanned = data["duration"]["scanned_seconds"]
     total = max(data["duration"]["seconds"], scanned)
     rest = why = ""
-    if round(total - scanned, 2) > 0.1:  # sound often runs a tiny bit longer than the picture
+    over_limit = data["duration"]["over_limit"]
+    # Picture marks share the picture clock with the checks and stills. Use the file clock only to test for a tail.
+    tail_start = scanned if over_limit else scanned + data["duration"].get("picture_start", 0)
+    if round(total - tail_start, 2) > 0.1:  # sound often runs a tiny bit longer than the picture
         rest = block("unscanned", scanned, total, total, "not checked")
-        why = (" The striped part was past the length limit, so it was not scanned." if data["duration"]["over_limit"]
+        why = (" The striped part was past the length limit, so it was not scanned." if over_limit
                else " The striped part has no picture, so it was not checked.")
     edges = [0, *data["cut_pacing"]["cuts"], scanned]
     shots = "".join(block("shot", a, b, total, f"shot, {a:.2f}s to {b:.2f}s") for a, b in zip(edges, edges[1:]))
@@ -159,14 +163,16 @@ def video_page(report, stills, platform, colors, shots=()):
         '<p class="soft">Made by shorts-qa on this computer. Most limits are project defaults, not platform rules.</p>']))
 
 
-def batch_page(report, link_name):
-    """Build the folder scorecard. `link_name` is each video's own page, or None for no links."""
+def batch_page(report, link_name, link_folder="."):
+    """Build the folder scorecard, with links relative to the summary's folder."""
     counts = " ".join(f"{badge(status)} {report['counts'][status]}" for status in ("PASS", "WARN", "FAIL", "ERROR"))
     rows = []
     for row in report["videos"]:
         name = escape(row["file"])
-        if link_name and row["result"] != "ERROR":
-            name = f'<a href="{quote(os.fsencode(row["file"]))}/{link_name}">{name}</a>'
+        if link_name and link_folder is not None and row["result"] != "ERROR":
+            folder = "" if link_folder == "." else link_folder
+            href = quote(os.fsencode(join(folder, row["file"], link_name)))
+            name = f'<a href="{href}">{name}</a>'
         issues = "".join(f"<li>{badge(i['status'], True)} <strong>{escape(i['name'])}:</strong> "
                          f"{escape(i['detail'])}. {escape(i['fix'])}</li>" for i in row["issues"])
         text = escape(row["error"]) if row["error"] else f"<ul>{issues}</ul>" if issues else "No issues found."

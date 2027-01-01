@@ -118,6 +118,20 @@ class HtmlTests(CheckerCase):
             self.assertEqual("has no picture" in text, note)
             self.assertEqual('class="unscanned"' in text, note)
 
+    def test_delayed_picture_uses_the_check_clock_without_a_false_tail(self):
+        report = json.loads(self.check(self.good, "--json").stdout)
+        data = {item["id"]: item["data"] for item in report["checks"]}
+        data["duration"].update(picture_start=1.5, scanned_seconds=3.5, seconds=5)
+        data["cut_pacing"]["cuts"] = []
+        data["frozen_picture"]["stretches"] = [[0.9, 3.5]]
+
+        text = html_report.timeline(report)
+
+        self.assertIn('title="shot, 0.00s to 3.50s"', text)
+        self.assertIn('title="0.90s to 3.50s"', text)
+        self.assertIn("<li>Frozen: 0.90s to 3.50s</li>", text)
+        self.assertNotIn('class="unscanned"', text)
+
     def test_missing_audio_page_still_works(self):
         silent = self.make("silent.mp4", sound=None)
         self.assert_output(self.check(silent, "--html"), 1)

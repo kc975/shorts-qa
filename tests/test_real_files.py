@@ -113,6 +113,83 @@ class RotationTests(CheckerCase):
 class FileNameTests(CheckerCase):
     ODD = "it's a \"final\" clip 100%d \U0001f3ac \u00e9 #1 & <b>?.mp4"
 
+    def test_output_cleanup_never_deletes_the_input_video(self):
+        folder = self.tmp / "collision"
+        folder.mkdir()
+        video = folder / check_short.HTML_NAME
+        content = self.good.read_bytes()
+        video.write_bytes(content)
+
+        result = self.check(video, "--frames-dir", folder)
+
+        self.assertTrue(video.is_file(), result.stderr)
+        self.assertEqual(video.read_bytes(), content)
+        self.assert_output(result, 2, "would replace the input video")
+
+    def test_output_cleanup_ignores_capitals_like_the_disk_does(self):
+        folder = self.tmp / "capitals"
+        folder.mkdir()
+        video = folder / check_short.HTML_NAME.upper()  # the same file as the report on most Macs and Windows PCs
+        content = self.good.read_bytes()
+        video.write_bytes(content)
+
+        for flags in ((), ("--html",)):
+            with self.subTest(flags=flags):
+                result = self.check(video, "--frames-dir", folder, *flags)
+                self.assertTrue(video.is_file(), result.stderr)
+                self.assertEqual(video.read_bytes(), content)
+                report = folder / check_short.HTML_NAME
+                if report.exists() and report.samefile(video):
+                    self.assert_output(result, 2, "would replace the input video")
+
+    def test_missing_output_parent_cannot_hide_an_input_collision(self):
+        folder = self.tmp / "missing-parent"
+        folder.mkdir()
+        for flags in (("--report-html", "a/b/../../shorts-qa-report.html"),
+                      ("--frames-dir", "a/b/../..", "--html")):
+            with self.subTest(flags=flags):
+                video = folder / check_short.HTML_NAME
+                shutil.copyfile(self.good, video)
+                result = subprocess.run([sys.executable, str(check_short.__file__), video.name, *flags],
+                                        cwd=folder, capture_output=True, text=True)
+                self.assert_output(result, 2, "would replace the input video")
+                self.assertEqual(list(folder.iterdir()), [video])
+                self.assertEqual(video.read_bytes(), self.good.read_bytes())
+
+    def test_diff_checks_both_inputs_before_clearing_either_folder(self):
+        folder = self.tmp / "diff-collision"
+        protected = folder / "new" / check_short.SHOTS_NAME
+        protected.parent.mkdir(parents=True)
+        shutil.copyfile(self.good, protected)
+        previous = folder / "old" / check_short.SHEET_NAME
+        previous.parent.mkdir()
+        previous.write_bytes(b"earlier sheet")
+
+        result = self.check("--diff", protected, self.good, "--frames-dir", folder)
+
+        self.assert_output(result, 2, "would replace the input video")
+        self.assertEqual(protected.read_bytes(), self.good.read_bytes())
+        self.assertEqual(previous.read_bytes(), b"earlier sheet")
+
+    def test_batch_checks_all_inputs_before_clearing_summary_or_frames(self):
+        folder = self.tmp / "batch-collision"
+        videos, frames = folder / "videos", folder / "frames"
+        videos.mkdir(parents=True)
+        protected = frames / "b.mp4" / check_short.HTML_NAME
+        protected.parent.mkdir(parents=True)
+        shutil.copyfile(self.good, protected)
+        (videos / "a.mp4").symlink_to(protected)
+        shutil.copyfile(self.good, videos / "b.mp4")
+        summary = folder / "summary.html"
+        summary.write_text("earlier summary", encoding="utf-8")
+
+        result = self.check("--batch", videos, "--frames-dir", frames, "--report-html", summary)
+
+        self.assert_output(result, 2, "would replace the input video")
+        self.assertEqual(protected.read_bytes(), self.good.read_bytes())
+        self.assertEqual(summary.read_text(encoding="utf-8"), "earlier summary")
+        self.assertFalse((frames / "a.mp4").exists())
+
     def local(self, *arguments, env=None):
         """Run the checker from inside the test folder, so names are given without a path."""
         return subprocess.run([sys.executable, str(check_short.__file__), *arguments],
@@ -151,6 +228,36 @@ class FileNameTests(CheckerCase):
         self.assertEqual(len(links), 2)
         for link in links:
             self.assertTrue((self.tmp / "out" / unquote(link)).is_file(), link)
+
+    def test_custom_batch_report_links_to_video_pages(self):
+        folder = self.tmp / "custom videos"
+        folder.mkdir()
+        shutil.copy(self.good, folder / self.ODD)
+        self.assert_output(self.local("--batch", folder.name, "--frames-dir", "frames with spaces",
+                                      "--report-html", "reports/custom.html"), 0, "1 video")
+
+        page = self.tmp / "reports" / "custom.html"
+        links = re.findall('href="([^"]+)"', page.read_text(encoding="utf-8"))
+        self.assertEqual(len(links), 1)
+        self.assertTrue((page.parent / unquote(links[0])).is_file(), links[0])
+
+    def test_custom_batch_links_resolve_from_a_symlinked_report_folder(self):
+        folder = self.tmp / "linked videos"
+        folder.mkdir()
+        shutil.copyfile(self.good, folder / "clip.mp4")
+        real_folder = self.tmp / "nested" / "pages"
+        real_folder.mkdir(parents=True)
+        alias = self.tmp / "alias"
+        alias.symlink_to(real_folder, target_is_directory=True)
+
+        result = self.local("--batch", folder.name, "--frames-dir", "linked frames",
+                            "--report-html", "alias/report.html")
+
+        self.assert_output(result, 0)
+        page = alias / "report.html"
+        link, = re.findall('href="([^"]+)"', page.read_text(encoding="utf-8"))
+        # The browser collapses ".." in the address before following the symlink.
+        self.assertTrue(Path(os.path.normpath(page.parent / unquote(link))).is_file(), link)
 
     def test_awkward_pictures_folders(self):
         # ffmpeg can read these as a web address, numbered pictures or an option.
@@ -318,6 +425,19 @@ class BadFileTests(CheckerCase):
         self.assertGreaterEqual(damage, 2, checks["glitches"])
         self.assertIn("WARN", (checks["glitches"]["status"], checks["audio_track"]["status"]))
 
+    def test_held_single_picture_has_an_every_shot_sheet(self):
+        video = self.tmp / "single-held-frame.mp4"
+        ffmpeg("-f", "lavfi", "-i", "testsrc2=size=720x1280:rate=1/4", "-frames:v", "1",
+               "-c:v", "mpeg4", video)
+
+        run = self.check(video, "--allow-silent", "--json")
+
+        self.assert_output(run, 0)
+        report = json.loads(run.stdout)
+        key_frames = next(c for c in report["checks"] if c["id"] == "key_frames")
+        self.assertTrue(key_frames["data"]["shot_times"])
+        self.assertTrue((self.tmp / "frames" / check_short.SHOTS_NAME).is_file())
+
     def test_held_picture_never_replaces_an_earlier_one(self):
         real = check_short.run
 
@@ -356,6 +476,103 @@ class BadFileTests(CheckerCase):
         self.assertAlmostEqual(check_short.picture_length("ffprobe", trimmed, {"index": 0}), 8, delta=0.2)
         cut.write_bytes(trimmed.read_bytes()[:int(trimmed.stat().st_size * 0.7)])
         self.assert_output(self.check(cut, "--allow-silent"), 1, "shorts-qa-5-end.jpg", "RESULT: FAIL")
+
+    def test_delayed_picture_ending_with_sound_does_not_report_an_audio_tail(self):
+        video = self.tmp / "delayed-picture.mp4"
+        report_path = self.tmp / "delayed-picture.html"
+        ffmpeg("-itsoffset", "1.5", "-i", self.good, "-f", "lavfi", "-i", "sine=duration=9.5",
+               "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", video)
+
+        run = self.check(video, "--json", "--report-html", report_path)
+
+        self.assert_output(run, 0)
+        duration = next(c for c in json.loads(run.stdout)["checks"] if c["id"] == "duration")
+        self.assertEqual(duration["status"], "PASS", duration)
+        self.assertNotIn("striped part has no picture", report_path.read_text(encoding="utf-8"))
+
+    def test_duration_and_tail_use_the_containers_existing_length_source(self):
+        picture = self.tmp / "tail-picture.mp4"
+        ffmpeg("-f", "lavfi", "-i", "testsrc2=size=720x1280:rate=10:duration=2",
+               "-c:v", "libx264", "-threads", "1", "-preset", "ultrafast", picture)
+        for extension in ("mp4", "mkv", "webm", "flv"):
+            codecs = ("-c:v", "libvpx-vp9", "-deadline", "realtime", "-threads", "1", "-c:a", "libopus") \
+                if extension == "webm" else ("-c:v", "copy", "-c:a", "aac")
+            for seconds in (3.5, 5.9):
+                with self.subTest(extension=extension, sound_seconds=seconds):
+                    video = self.tmp / f"offset-{seconds}.{extension}"
+                    ffmpeg("-itsoffset", "1.5", "-i", picture, "-f", "lavfi", "-i", f"sine=duration={seconds}",
+                           "-map", "0:v", "-map", "1:a", *codecs, video)
+                    run = self.check(video, "--json")
+                    checks = {c["id"]: c for c in json.loads(run.stdout)["checks"]}
+                    duration = checks["duration"]
+                    expected_scan = {"mp4": 2, "mkv": 3.5, "webm": 3.5, "flv": seconds}[extension]
+                    self.assertAlmostEqual(duration["data"]["scanned_seconds"], expected_scan, delta=0.1)
+                    if extension != "mp4":
+                        self.assertNotIn("picture_start", duration["data"])
+                    # FFmpeg 8.0 can report an error for a late-start WebM.
+                    if extension != "webm":
+                        self.assertIn(run.returncode, (0, 1), run.stdout + run.stderr)
+                        expected = "WARN" if seconds == 5.9 and extension != "flv" else "PASS"
+                        self.assertEqual(duration["status"], expected, duration)
+
+    def test_late_transport_stream_keeps_the_original_still_seek_offsets(self):
+        picture = self.tmp / "transport-picture.mp4"
+        video = self.tmp / "late-picture.ts"
+        ffmpeg("-f", "lavfi", "-i", "testsrc2=size=720x1280:rate=30:duration=3",
+               "-c:v", "libx264", "-threads", "1", "-g", "30", picture)
+        ffmpeg("-itsoffset", "1.5", "-i", picture, "-f", "lavfi", "-i", "sine=duration=4.5",
+               "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", video)
+        args = check_short.build_parser().parse_args([str(video), "--bar-check", "off"])
+
+        # Seeking within a TS depends on the FFmpeg version. Check the offsets before seeking.
+        with mock.patch.object(check_short, "extract_frames", return_value=([], [])) as extract:
+            with mock.patch.object(check_short, "save_shots", return_value=[]) as shots:
+                report, _ = check_short.check(video, self.tmp / "frames", args)
+
+        duration = next(c for c in report["checks"] if c["id"] == "duration")
+        self.assertAlmostEqual(duration["data"]["scanned_seconds"], 3, delta=0.1)
+        self.assertNotIn("picture_start", duration["data"])
+        self.assertEqual(extract.call_args.kwargs["late"], 0)
+        self.assertAlmostEqual(shots.call_args.args[4], 1.5, delta=0.1)
+
+    def test_zero_filled_mkv_and_cut_flv_are_still_damaged(self):
+        source = self.tmp / "download-source.mp4"
+        ffmpeg("-f", "lavfi", "-i", "testsrc2=size=720x1280:rate=30:duration=5",
+               "-f", "lavfi", "-i", "sine=duration=5", "-c:v", "libx264", "-preset", "ultrafast",
+               "-threads", "1", "-g", "30", "-c:a", "aac", source)
+        for extension, share in (("mkv", 0.6), ("flv", 0.4)):
+            with self.subTest(extension=extension):
+                whole = self.tmp / f"download.{extension}"
+                ffmpeg("-i", source, "-c", "copy", whole)
+                data = whole.read_bytes()
+                cut = int(len(data) * share)
+                damaged = self.tmp / f"damaged-download.{extension}"
+                damaged.write_bytes(data[:cut] + (bytes(len(data) - cut) if extension == "mkv" else b""))
+
+                run = self.check(damaged, "--json")
+
+                self.assert_output(run, 1)
+                duration = next(c for c in json.loads(run.stdout)["checks"] if c["id"] == "duration")
+                self.assertEqual(duration["status"], "FAIL", duration)
+                self.assertIn("file is damaged", duration["detail"])
+                self.assertAlmostEqual(duration["data"]["picture_stops"], 5 * share, delta=1 / 30 + 0.01)
+
+    def test_late_mkv_still_warns_about_a_silent_ending(self):
+        video = self.tmp / "late-silent-end.mkv"
+        ffmpeg("-itsoffset", "1.5", "-f", "lavfi", "-i", "testsrc2=size=720x1280:rate=30:duration=3.5",
+               "-f", "lavfi", "-i", "sine=duration=5", "-af", "volume=enable='gte(t,3.8)':volume=0",
+               "-map", "0:v", "-map", "1:a", "-c:v", "libx264", "-preset", "ultrafast",
+               "-threads", "1", "-c:a", "aac", video)
+
+        run = self.check(video, "--json")
+
+        self.assert_output(run, 0)
+        report = json.loads(run.stdout)
+        dead_air = next(c for c in report["checks"] if c["id"] == "dead_air")
+        self.assertEqual(dead_air["status"], "WARN", dead_air)
+        (start, end), = dead_air["data"]["gaps"]
+        self.assertAlmostEqual(start, 3.8, delta=1 / 30)
+        self.assertAlmostEqual(end, 5.0, delta=1 / 30)
 
     def test_late_start_does_not_count_as_picture_time(self):
         late, cut = self.tmp / "late.mp4", self.tmp / "late_cut.mp4"
