@@ -126,6 +126,18 @@ class FileNameTests(CheckerCase):
         self.assertEqual(video.read_bytes(), content)
         self.assert_output(result, 2, "would replace the input video")
 
+    def test_output_cleanup_ignores_capitals_like_the_disk_does(self):
+        folder = self.tmp / "capitals"
+        folder.mkdir()
+        video = folder / check_short.HTML_NAME.upper()  # the same file as the report on most Macs and Windows PCs
+        content = self.good.read_bytes()
+        video.write_bytes(content)
+
+        self.check(video, "--frames-dir", folder)
+
+        self.assertTrue(video.is_file())
+        self.assertEqual(video.read_bytes(), content)
+
     def local(self, *arguments, env=None):
         """Run the checker from inside the test folder, so names are given without a path."""
         return subprocess.run([sys.executable, str(check_short.__file__), *arguments],

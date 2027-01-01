@@ -281,7 +281,7 @@ def extract_frames(ffmpeg, video, stream, seconds, folder, preset, held_from, be
     try:
         folder.mkdir(parents=True, exist_ok=True)
         outputs = [folder / name for name in (*names, SHOTS_NAME, HTML_NAME)]
-        if any(output.resolve() == video.resolve() for output in outputs):
+        if any(output.exists() and output.samefile(video) for output in outputs):  # also if only the capitals differ
             raise CannotCheck("the frames folder would replace the input video. Choose another --frames-dir.")
         # Old pictures must never be mistaken for new ones.
         for output in outputs:
