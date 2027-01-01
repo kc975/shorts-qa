@@ -268,6 +268,14 @@ def displayed_size(stream):
     return width, height, aspect
 
 
+def same_file(output, video):
+    """Check file identity using the filesystem's case and alias rules."""
+    try:
+        return output.samefile(video)
+    except FileNotFoundError:
+        return False
+
+
 def extract_frames(ffmpeg, video, stream, seconds, folder, preset, held_from, before_black=None):
     """Save five stills plus the safe-zone sheet. Return (saved names, failed names).
 
@@ -281,7 +289,7 @@ def extract_frames(ffmpeg, video, stream, seconds, folder, preset, held_from, be
     try:
         folder.mkdir(parents=True, exist_ok=True)
         outputs = [folder / name for name in (*names, SHOTS_NAME, HTML_NAME)]
-        if any(output.exists() and output.samefile(video) for output in outputs):  # also if only the capitals differ
+        if any(same_file(output, video) for output in outputs):
             raise CannotCheck("the frames folder would replace the input video. Choose another --frames-dir.")
         # Old pictures must never be mistaken for new ones.
         for output in outputs:
@@ -1213,8 +1221,10 @@ def html_target(args, *inputs):
         return None
     target = Path(args.report_html) if args.report_html else Path(args.frames_dir) / HTML_NAME
     try:
-        if target.suffix.lower() not in (".html", ".htm") or target.resolve() in [Path(i).resolve() for i in inputs]:
+        if target.suffix.lower() not in (".html", ".htm"):
             raise CannotCheck("--report-html needs a file name that ends in .html.")
+        if any(same_file(target, Path(video)) for video in inputs):
+            raise CannotCheck("the HTML report would replace the input video. Choose another report path.")
         target.parent.mkdir(parents=True, exist_ok=True)
         target.unlink(missing_ok=True)  # An old report must never be mistaken for a new one.
     except OSError as error:

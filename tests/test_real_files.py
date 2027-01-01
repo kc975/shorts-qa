@@ -133,10 +133,14 @@ class FileNameTests(CheckerCase):
         content = self.good.read_bytes()
         video.write_bytes(content)
 
-        self.check(video, "--frames-dir", folder)
-
-        self.assertTrue(video.is_file())
-        self.assertEqual(video.read_bytes(), content)
+        for flags in ((), ("--html",)):
+            with self.subTest(flags=flags):
+                result = self.check(video, "--frames-dir", folder, *flags)
+                self.assertTrue(video.is_file(), result.stderr)
+                self.assertEqual(video.read_bytes(), content)
+                report = folder / check_short.HTML_NAME
+                if report.exists() and report.samefile(video):
+                    self.assert_output(result, 2, "would replace the input video")
 
     def local(self, *arguments, env=None):
         """Run the checker from inside the test folder, so names are given without a path."""
