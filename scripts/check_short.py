@@ -1352,8 +1352,11 @@ def run_batch(args):
     report = compare.batch(videos, check_one)
     report.update(platform=args.platform, changed_settings=changed_settings(args))
     if page:
-        # Links only work when the page sits next to the folders it points to.
-        save_page(page, html_report.batch_page(report, HTML_NAME if not args.report_html else None))
+        try:
+            link_folder = Path(os.path.relpath(Path(args.frames_dir).resolve(), page.parent.resolve())).as_posix()
+        except ValueError:  # Windows cannot make a relative path across drives.
+            link_folder = None
+        save_page(page, html_report.batch_page(report, HTML_NAME, link_folder))
     return report, compare.print_batch, page
 
 

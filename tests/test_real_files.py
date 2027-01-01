@@ -165,6 +165,18 @@ class FileNameTests(CheckerCase):
         for link in links:
             self.assertTrue((self.tmp / "out" / unquote(link)).is_file(), link)
 
+    def test_custom_batch_report_links_to_video_pages(self):
+        folder = self.tmp / "custom videos"
+        folder.mkdir()
+        shutil.copy(self.good, folder / self.ODD)
+        self.assert_output(self.local("--batch", folder.name, "--frames-dir", "frames with spaces",
+                                      "--report-html", "reports/custom.html"), 0, "1 video")
+
+        page = self.tmp / "reports" / "custom.html"
+        links = re.findall('href="([^"]+)"', page.read_text(encoding="utf-8"))
+        self.assertEqual(len(links), 1)
+        self.assertTrue((page.parent / unquote(links[0])).is_file(), links[0])
+
     def test_awkward_pictures_folders(self):
         # ffmpeg can read these as a web address, numbered pictures or an option.
         for folder in ("day:1/out", "100%d done", "50%03d", "./-out"):
