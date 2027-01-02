@@ -31,9 +31,14 @@ class FrameRateTests(CheckerCase):
     @classmethod
     def timed(cls, name, rate, selection):
         path = cls.tmp / name
+        # Older FFmpeg versions may duplicate the selected frames to make MP4 constant-rate.
+        # Keep their original timing; FFmpeg 9 no longer accepts the old -vsync option.
+        options = subprocess.run(["ffmpeg", "-hide_banner", "-h", "full"],
+                                 capture_output=True, text=True, check=True).stdout
+        sync_option = "-fps_mode" if re.search(r"(?m)^-fps_mode\b", options) else "-vsync"
         # MKV stores millisecond ticks, so even regular 29.97 fps needs rounding.
         ffmpeg("-f", "lavfi", "-i", f"testsrc2=size=180x320:rate={rate}:duration=6",
-               "-vf", f"select='{selection}'",
+               "-vf", f"select='{selection}'", sync_option, "vfr",
                "-c:v", "mpeg4", "-q:v", 5, path)
         return path
 
