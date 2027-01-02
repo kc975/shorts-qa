@@ -23,6 +23,7 @@ import sys
 import tempfile
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+from fractions import Fraction
 from pathlib import Path
 
 if __package__:  # installed with pip
@@ -471,18 +472,23 @@ def scan_picture(ffmpeg, video, stream, seconds, max_static, shape=tuple(presets
             broken_parts(result.stderr), brightest, ticks)
 
 
-def frame_rate_result(ticks, seconds):
-    """Check whether decoded picture times are spaced regularly, to within one source tick."""
+def frame_rate_result(ticks, seconds, time_base=None):
+    """Check whether decoded pictures are evenly spaced, allowing timestamp rounding."""
     data = {"frames": len(ticks), "scanned_seconds": round(seconds, 2), "variable": None}
     if len(ticks) < 3 or any(tick is None for tick in ticks):
         return "WARN", "could not determine the frame timing in the scanned part", data
     gaps = [b - a for a, b in zip(ticks, ticks[1:])]
     steps, span = len(gaps), ticks[-1] - ticks[0]
-    # A constant rate may be stored with alternating gaps (e.g. 33 or 34 ms for
-    # 29.97 fps in MKV). Allow rounding to the nearest tick, but not accumulating
-    # drift away from evenly spaced pictures. Integer arithmetic avoids float error.
-    regular = (0 < min(gaps) and max(gaps) - min(gaps) <= 1
-               and all(abs((tick - ticks[0]) * steps - i * span) <= steps
+    # A constant rate may have alternating gaps after millisecond rounding in
+    # MKV, even after remuxing to a finer time base. Allow one source tick or
+    # one millisecond, whichever is larger, without allowing cumulative drift.
+    try:
+        base = Fraction(time_base)
+        tolerance = max(1, Fraction(1, 1000) / base) if base > 0 else 1
+    except (TypeError, ValueError, ZeroDivisionError):
+        tolerance = 1
+    regular = (0 < min(gaps) and max(gaps) - min(gaps) <= tolerance
+               and all(abs((tick - ticks[0]) * steps - i * span) <= tolerance * steps
                        for i, tick in enumerate(ticks)))
     data["variable"] = not regular
     if regular:
@@ -1193,7 +1199,7 @@ def check(video, folder, args):
     if args.check_first_frame:
         results.append(("first_frame", "First frame", *first_frame_result(brightest, times)))
     if args.check_vfr:
-        results.append(("frame_rate", "Frame rate", *frame_rate_result(ticks, scan_seconds)))
+        results.append(("frame_rate", "Frame rate", *frame_rate_result(ticks, scan_seconds, stream.get("time_base"))))
     checks = []
     for check_id, name, status, detail, data in results:
         checks.append({"id": check_id, "name": name, "status": status, "detail": detail,

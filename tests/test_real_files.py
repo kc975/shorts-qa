@@ -32,9 +32,8 @@ class FrameRateTests(CheckerCase):
     def timed(cls, name, rate, selection):
         path = cls.tmp / name
         # MKV stores millisecond ticks, so even regular 29.97 fps needs rounding.
-        # -vsync vfr also works on the older ffmpeg used by CI.
         ffmpeg("-f", "lavfi", "-i", f"testsrc2=size=180x320:rate={rate}:duration=6",
-               "-vf", f"select='{selection}'", "-vsync", "vfr",
+               "-vf", f"select='{selection}'",
                "-c:v", "mpeg4", "-q:v", 5, path)
         return path
 
@@ -51,6 +50,14 @@ class FrameRateTests(CheckerCase):
                 result = self.timing_check(self.timed(name, rate, "1"))
                 self.assertEqual(result["status"], "PASS")
                 self.assertGreater(result["data"]["frames"], 100)
+
+    def test_remuxed_sixty_fps_is_not_variable(self):
+        source = self.timed("sixty.mkv", "60", "1")
+        clip = self.tmp / "sixty-remux.mp4"
+        ffmpeg("-i", source, "-c", "copy", clip)
+        result = self.timing_check(clip)
+        self.assertEqual(result["status"], "PASS")
+        self.assertGreater(result["data"]["frames"], 300)
 
     def test_deliberately_uneven_frames_warn(self):
         clip = self.timed("uneven.mp4", "25", "not(mod(n,3))*between(t,2,4)+not(between(t,2,4))")
@@ -87,6 +94,11 @@ class FrameRateTests(CheckerCase):
         ):
             with self.subTest(ticks=ticks):
                 self.assertEqual(check_short.frame_rate_result(ticks, 6)[0], status)
+        # Finer MP4 ticks retain the original millisecond rounding after remux.
+        self.assertEqual(check_short.frame_rate_result([0, 272, 528, 800, 1072], 6, "1/16000")[0], "PASS")
+        # A dropped picture or accumulated drift is still genuinely uneven.
+        self.assertEqual(check_short.frame_rate_result([0, 272, 800, 1072], 6, "1/16000")[0], "WARN")
+        self.assertEqual(check_short.frame_rate_result([0, 528, 1056, 1584, 2112, 2656, 3200, 3744, 4288], 6, "1/16000")[0], "WARN")
 
 
 class RotationTests(CheckerCase):
